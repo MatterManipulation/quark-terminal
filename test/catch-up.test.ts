@@ -1,0 +1,332 @@
+// @vitest-environment jsdom
+// How a pane catches up with its terminal: what it pulls once its feed says
+// the stream went on, what it draws, and what it does when a pull fails. The
+// screen is a real xterm; the pulls are answered by the test.
+
+import type { Ran } from "@matter/sdk/window";
+import { FitAddon } from "@xterm/addon-fit";
+import { SearchAddon } from "@xterm/addon-search";
+import { Terminal } from "@xterm/xterm";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import type { Pull } from "../src/model.js";
+import { catchUp, type Heard, STOPPED_READING } from "../ui/catch-up.js";
+import { paneScreen } from "../ui/pane-screen.js";
+
+beforeEach(() => {
+  vi.useFakeTimers();
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+const screenOf = (cols = 20, rows = 4) => {
+  const term = new Terminal({ cols, rows, allowProposedApi: true });
+  return paneScreen(
+    { term, fit: new FitAddon(), search: new SearchAddon(), dispose: () => term.dispose() },
+    () => "/",
+    () => undefined,
+  );
+};
+const shown = (screen: ReturnType<typeof screenOf>) =>
+  Array.from({ length: screen.term.rows }, (_, y) =>
+    screen.term.buffer.active.getLine(y)?.translateToString(true),
+  )
+    .join("\n")
+    .trimEnd();
+
+const snapshot = (seq: number, data: string | null): Pull => ({
+  kind: "snapshot",
+  seq,
+  cols: 20,
+  rows: 4,
+  data,
+  marks: [],
+  blocks: [],
+});
+const printed = (...steps: readonly [seq: number, data: string][]): Pull => ({
+  kind: "steps",
+  steps: steps.map(([seq, data]) => ({ kind: "printed", seq, data, marks: [], blocks: [] })),
+});
+interface Problem {
+  readonly message: string;
+}
+const failed = { ok: false as const, problem: { message: "Terminal isn't running." } };
+/** Lets every promise the pane is waiting on settle. */
+const settled = () => vi.runAllTimersAsync();
+
+/** A terminal the test answers for: each pull waits until the test says. */
+function asked() {
+  const calls: { after: number | undefined; answer(ran: Ran<Pull, Problem>): void }[] = [];
+  const ask = (after: number | undefined) =>
+    new Promise<Ran<Pull, Problem>>((answer) => {
+      calls.push({ after, answer });
+    });
+  const answer = async (ran: Ran<Pull, Problem> | Pull) => {
+    calls[calls.length - 1]?.answer("kind" in ran ? { ok: true, value: ran } : ran);
+    await settled();
+  };
+  return { calls, ask, answer, afters: () => calls.map((call) => call.after) };
+}
+
+test("it draws the whole screen first, then the steps up to what its feed says", async () => {
+  const screen = screenOf();
+  const terminal = asked();
+  const heard: Heard[] = [];
+  const pane = catchUp({ ask: terminal.ask, screen, heard: (said) => heard.push(said) });
+  pane.want(7);
+  await settled();
+  await terminal.answer(snapshot(7, "hello"));
+  // Drawn to where the feed is: nothing more is asked until it moves.
+  expect(terminal.afters()).toEqual([undefined]);
+  pane.want(8);
+  await settled();
+  await terminal.answer(printed([8, " there"]));
+  expect(terminal.afters()).toEqual([undefined, 7]);
+  expect(shown(screen)).toBe("hello there");
+  expect(heard).toEqual([
+    { kind: "drawn", unavailable: false },
+    { kind: "drawn", unavailable: false },
+  ]);
+});
+
+test("one pull at a time: what the feed says meanwhile is pulled next, to the newest", async () => {
+  const screen = screenOf();
+  const terminal = asked();
+  const pane = catchUp({ ask: terminal.ask, screen, heard: () => undefined });
+  pane.want(1);
+  await settled();
+  // The stream goes on three times while the first pull is out.
+  pane.want(2);
+  pane.want(3);
+  pane.want(4);
+  await settled();
+  expect(terminal.calls).toHaveLength(1);
+  await terminal.answer(snapshot(1, "a"));
+  expect(terminal.afters()).toEqual([undefined, 1]);
+  await terminal.answer(printed([2, "b"], [3, "c"], [4, "d"]));
+  expect(terminal.calls).toHaveLength(2);
+  expect(shown(screen)).toBe("abcd");
+});
+
+test("an answer that goes past the feed's step asks nothing more", async () => {
+  const screen = screenOf();
+  const terminal = asked();
+  const pane = catchUp({ ask: terminal.ask, screen, heard: () => undefined });
+  pane.want(3);
+  await settled();
+  // The terminal printed on while the feed said 3: the answer brings it to 5.
+  await terminal.answer(snapshot(5, "ahead"));
+  await settled();
+  expect(terminal.calls).toHaveLength(1);
+});
+
+test("an answer that brings nothing ends the pulling", async () => {
+  const screen = screenOf();
+  const terminal = asked();
+  const pane = catchUp({ ask: terminal.ask, screen, heard: () => undefined });
+  pane.want(9);
+  await settled();
+  await terminal.answer(snapshot(5, "a"));
+  expect(terminal.afters()).toEqual([undefined, 5]);
+  await terminal.answer({ kind: "steps", steps: [] });
+  await settled();
+  expect(terminal.calls).toHaveLength(2);
+});
+
+test("a pane whose feed is no longer read asks nothing after the answer under way", async () => {
+  const screen = screenOf();
+  const terminal = asked();
+  const pane = catchUp({ ask: terminal.ask, screen, heard: () => undefined });
+  pane.want(9);
+  await settled();
+  // Out of sight: its feed is unread.
+  pane.want(undefined);
+  await terminal.answer(snapshot(5, "drawn"));
+  await settled();
+  expect(terminal.calls).toHaveLength(1);
+  expect(shown(screen)).toBe("drawn");
+});
+
+test("a pull that fails is said, and the feed's next change asks for the whole screen", async () => {
+  const screen = screenOf();
+  const terminal = asked();
+  const heard: Heard[] = [];
+  const pane = catchUp({ ask: terminal.ask, screen, heard: (said) => heard.push(said) });
+  pane.want(3);
+  await settled();
+  await terminal.answer(snapshot(3, "before"));
+  pane.want(4);
+  await settled();
+  await terminal.answer(failed);
+  expect(heard.at(-1)).toEqual({ kind: "failed", problem: failed.problem });
+  // Nothing is asked again of its own accord.
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(terminal.calls).toHaveLength(2);
+  pane.want(5);
+  await settled();
+  expect(terminal.afters()).toEqual([undefined, 3, undefined]);
+  await terminal.answer(snapshot(5, "after"));
+  expect(shown(screen)).toBe("after");
+});
+
+test("a pane that left asks nothing more, and draws nothing that arrives late", async () => {
+  const screen = screenOf();
+  const terminal = asked();
+  const pane = catchUp({ ask: terminal.ask, screen, heard: () => undefined });
+  pane.want(1);
+  await settled();
+  pane.stop();
+  await terminal.answer(snapshot(1, "late"));
+  pane.want(2);
+  await settled();
+  expect(terminal.calls).toHaveLength(1);
+  expect(shown(screen)).toBe("");
+
+  // A pull taken away as the pane leaves says nothing.
+  const interrupted = asked();
+  const heard: Heard[] = [];
+  catchUp({ ask: interrupted.ask, screen: screenOf(), heard: (said) => heard.push(said) }).want(1);
+  await settled();
+  await interrupted.answer({ ok: false, reason: "interrupted" });
+  expect(heard).toEqual([]);
+});
+
+test("a pane seen again asks from the step it drew, even mid-draw: nothing lost or drawn twice", async () => {
+  const screen = screenOf();
+  const first = asked();
+  // Told as each answer starts to be written to the screen.
+  let drawing = (_seq: number) => {};
+  const watched = {
+    ...screen,
+    draw: (answer: Pull) => {
+      drawing(answer.kind === "snapshot" ? answer.seq : (answer.steps.at(-1)?.seq ?? 0));
+      return screen.draw(answer);
+    },
+  };
+  const hidden = catchUp({ ask: first.ask, screen: watched, heard: () => undefined });
+  hidden.want(1);
+  await settled();
+  await first.answer(snapshot(1, "a"));
+  hidden.want(2);
+  await settled();
+  // It goes out of sight while its last answer is being written.
+  const underWay = new Promise<void>((started) => {
+    drawing = (seq) => {
+      if (seq === 2) started();
+    };
+  });
+  first.calls.at(-1)?.answer({ ok: true, value: printed([2, "b"]) });
+  await underWay;
+  hidden.stop();
+  const second = asked();
+  catchUp({ ask: second.ask, screen, heard: () => undefined }).want(3);
+  await settled();
+  // Not from step 1, which would draw step 2 a second time.
+  expect(second.afters()).toEqual([2]);
+  await second.answer(printed([3, "c"]));
+  expect(shown(screen)).toBe("abc");
+});
+
+test("a screen too large to send is said, takes nothing, and is asked for whole once it changes", async () => {
+  const screen = screenOf();
+  const terminal = asked();
+  const heard: Heard[] = [];
+  const pane = catchUp({ ask: terminal.ask, screen, heard: (said) => heard.push(said) });
+  pane.want(4);
+  await settled();
+  await terminal.answer(snapshot(4, null));
+  expect(heard).toEqual([{ kind: "drawn", unavailable: true }]);
+  pane.want(5);
+  await settled();
+  await terminal.answer(printed([5, "more"]));
+  expect(shown(screen)).toBe("");
+  expect(terminal.afters()).toEqual([undefined, 4, undefined]);
+  await terminal.answer(snapshot(5, "fits"));
+  expect(shown(screen)).toBe("fits");
+  expect(heard.at(-1)).toEqual({ kind: "drawn", unavailable: false });
+});
+
+test("a pull refused while another of the pane's runs says the pane stopped reading, and reads again when asked", async () => {
+  const screen = screenOf();
+  const terminal = asked();
+  const heard: Heard[] = [];
+  const pane = catchUp({ ask: terminal.ask, screen, heard: (said) => heard.push(said) });
+  pane.want(3);
+  await settled();
+  await terminal.answer({ ok: false, reason: "busy" });
+  expect(heard).toEqual([{ kind: "failed", problem: STOPPED_READING }]);
+  expect(terminal.calls).toHaveLength(1);
+  // Read again: the whole screen, as far as the feed has said.
+  pane.again();
+  await settled();
+  expect(terminal.afters()).toEqual([undefined, undefined]);
+  await terminal.answer(snapshot(3, "back"));
+  expect(shown(screen)).toBe("back");
+});
+
+test("a pull taken away while the pane still reads is asked again from where it drew", async () => {
+  const screen = screenOf();
+  const terminal = asked();
+  const heard: Heard[] = [];
+  const pane = catchUp({ ask: terminal.ask, screen, heard: (said) => heard.push(said) });
+  pane.want(3);
+  await settled();
+  await terminal.answer(snapshot(2, "first"));
+  await terminal.answer({ ok: false, reason: "interrupted" });
+  expect(terminal.afters()).toEqual([undefined, 2, 2]);
+  await terminal.answer(printed([3, " more"]));
+  expect(shown(screen)).toBe("first more");
+  expect(heard.filter((said) => said.kind === "failed")).toEqual([]);
+});
+
+test("a draw failure keeps its cause, and Read again draws the whole screen", async () => {
+  const real = screenOf();
+  let breaks = true;
+  const screen = {
+    ...real,
+    draw: (answer: Pull) =>
+      breaks ? Promise.reject(new Error("Bad sequence")) : real.draw(answer),
+  };
+  const terminal = asked();
+  const heard: Heard[] = [];
+  const pane = catchUp({ ask: terminal.ask, screen, heard: (said) => heard.push(said) });
+  pane.want(1);
+  await settled();
+  await terminal.answer(snapshot(1, "lost"));
+  expect(heard).toEqual([
+    {
+      kind: "failed",
+      problem: {
+        message: "This terminal couldn't be shown.",
+      },
+      cause: new Error("Bad sequence"),
+    },
+  ]);
+  breaks = false;
+  pane.again();
+  await settled();
+  expect(terminal.afters()).toEqual([undefined, undefined]);
+  await terminal.answer(snapshot(1, "drawn"));
+  expect(shown(real)).toBe("drawn");
+});
+
+test("a screen whose draw threw draws again: one failure never poisons the ones after it", async () => {
+  const screen = screenOf();
+  const writing = vi.spyOn(screen.term, "write").mockImplementationOnce(() => {
+    throw new Error("Bad sequence");
+  });
+  const terminal = asked();
+  const heard: Heard[] = [];
+  const pane = catchUp({ ask: terminal.ask, screen, heard: (said) => heard.push(said) });
+  pane.want(1);
+  await settled();
+  await terminal.answer(snapshot(1, "lost"));
+  expect(heard.at(-1)).toMatchObject({ kind: "failed" });
+  pane.again();
+  await settled();
+  // Asked again for the whole screen, and drawn.
+  expect(terminal.afters()).toEqual([undefined, undefined]);
+  await terminal.answer(snapshot(1, "drawn"));
+  expect(shown(screen)).toBe("drawn");
+  writing.mockRestore();
+});

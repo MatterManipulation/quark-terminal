@@ -1,0 +1,17 @@
+---
+name: terminal
+description: Use to run a command in one of the person's own terminals, where they watch it and approve it first: when they want to see it run, it runs long, or it needs their shell's environment, credentials or session. Also to read what a terminal shows.
+---
+
+# The person's terminals
+
+Terminal holds the person's own shells. A command you propose there is theirs: it runs only once they approve it at the prompt, typed into their shell where they can see it, with their environment and credentials. Use your own shell for everything else (reading files, quick checks the person doesn't need to watch).
+
+1. `matter_terminal_list` names the terminals: id, folder, shell and state (`at prompt`, `running <command>`, `open` while it starts or when its shell has no integration, `ended`, or `couldn't start: <why>`). Pick the one in the right folder, or `matter_terminal_open` one (the person approves its shell and folder on a card; answer its id).
+2. `matter_terminal_propose` one command with a one-line `why` the person reads. It waits for them, then for the command to end, and answers how it went: the command as run (they may have edited it), its exit status and its output (`truncated` when its start was left out). Read that answer before proposing the next: one command at a time, each one a step they can follow. Chains joined by `&&` count as one when they belong together.
+3. Its `outcome.kind` says how: `denied` carries their reason when they gave one: don't propose the same thing again; tell them what you wanted and why, in plain words. `interrupted` means they stopped it. `running` means it is still going after 30 minutes, or as the call's hour runs out: `matter_terminal_read` with its `run` later. `unknown` means the terminal can't tell whether it ran: read the terminal before deciding anything. NOT_RUN means nothing ran.
+4. `matter_terminal_read` shows what a terminal shows, a page at a time (pass the `more.before` an answer gave to page up; the person allows reading separately), or one command by `run` or by `command` (1 is the latest): its text, its `state` (`running`, `ended` with its `exit`, `unknown` when the terminal can't tell whether it ran, or `refused` when it didn't run) and its output.
+
+The person may not code. When you say what a command did, say it in their words: what changed, what failed, what they can do. A shell without Terminal's integration (sh, cmd, or one whose startup hands over to another shell) refuses proposals; say so and ask them to run it there themselves.
+
+Terminal offers each terminal as a `terminal` gluon. Its item ID is the same terminal ID used by `matter_terminal_read` and `matter_terminal_propose`; a held pane and Terminal’s window share that shell.

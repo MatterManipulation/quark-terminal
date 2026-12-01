@@ -1,0 +1,969 @@
+@import "./xterm.css";
+
+/* —— The place —— */
+
+.terminal-main {
+  display: grid;
+  grid-template-rows: auto auto minmax(0, 1fr);
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+}
+.terminal-stage {
+  grid-row: 3;
+  display: flex;
+  min-height: 0;
+  min-width: 0;
+}
+.terminal-place-problem {
+  grid-row: 2;
+  margin: 8px 12px 0;
+}
+
+.terminal-icon {
+  flex: none;
+  display: block;
+}
+.terminal-find-toggle[data-icon-only][data-active] {
+  border-color: transparent;
+  background: color-mix(in srgb, var(--matter-accent) 18%, transparent);
+  color: var(--matter-accent);
+}
+
+/* —— Tabs —— */
+
+.terminal-tabbar {
+  grid-row: 1;
+  container: terminal-tabbar / inline-size;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 8px 0;
+  border-bottom: 1px solid var(--matter-border-subtle);
+  min-width: 0;
+}
+.terminal-tabs {
+  display: flex;
+  gap: 3px;
+  flex: 1;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+  /* Tabs past an edge fade into it, so the strip shows it goes on: one fade
+     for each edge, slid into sight by the strip's own scroll. A strip that
+     fits has no timeline, and both stay out of sight. */
+  mask-image:
+    linear-gradient(to right, transparent, #000 24px),
+    linear-gradient(to left, transparent, #000 24px);
+  mask-size: calc(100% + 24px) 100%;
+  mask-repeat: no-repeat;
+  mask-position:
+    -24px 0,
+    0 0;
+  mask-composite: intersect;
+  animation: terminal-tabs-edges linear both;
+  animation-timeline: scroll(self inline);
+}
+@keyframes terminal-tabs-edges {
+  0% {
+    mask-position:
+      -24px 0,
+      -24px 0;
+  }
+  4% {
+    mask-position:
+      0 0,
+      -24px 0;
+  }
+  96% {
+    mask-position:
+      0 0,
+      -24px 0;
+  }
+  100% {
+    mask-position:
+      0 0,
+      0 0;
+  }
+}
+/* A tab is a tab at any width: its own outline and fill, never bare text. */
+.terminal-tab {
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex: 0 1 auto;
+  min-width: 72px;
+  max-width: 200px;
+  border: 1px solid var(--matter-border-subtle);
+  border-bottom: 0;
+  border-radius: var(--matter-radius-small) var(--matter-radius-small) 0 0;
+  background: color-mix(in srgb, var(--matter-text) 3%, transparent);
+  color: var(--matter-text-secondary);
+}
+.terminal-tab:hover {
+  background: color-mix(in srgb, var(--matter-text) 7%, transparent);
+  color: var(--matter-text);
+}
+.terminal-tab.active {
+  border-color: var(--matter-border);
+  background: color-mix(in srgb, var(--matter-text) 11%, transparent);
+  color: var(--matter-text-strong);
+}
+.terminal-tab.active::after {
+  content: "";
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: -1px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--matter-accent);
+}
+.terminal-tab.over {
+  box-shadow: inset 2px 0 0 var(--matter-accent);
+}
+.terminal-tab-pick {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1;
+  min-width: 0;
+  height: 30px;
+  padding: 0 4px 0 10px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+  text-align: left;
+}
+.terminal-tab-pick:focus-visible {
+  outline: 2px solid var(--matter-accent);
+  outline-offset: -2px;
+  border-radius: var(--matter-radius-small);
+}
+.terminal-tab-name {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.terminal-tab-job {
+  color: var(--matter-text-faint);
+}
+/* A split's tab names each of its terminals, in the order they sit; the one
+   the keys go to reads strongest, as its pane is drawn fully. */
+.terminal-tab-name > span:not(.front) {
+  color: var(--matter-text-faint);
+}
+.terminal-tab:hover .terminal-tab-name > span:not(.front) {
+  color: var(--matter-text-secondary);
+}
+.terminal-tab-gap {
+  display: inline-block;
+  width: 1px;
+  height: 10px;
+  margin: 0 7px;
+  vertical-align: -1px;
+  background: var(--matter-border);
+}
+/* In a narrow strip a split's tab names only the terminal in front. */
+@container terminal-tabbar (max-width: 560px) {
+  .terminal-tab-name > span:not(.front) {
+    display: none;
+  }
+}
+/* An ended terminal's tab reads as the Ended rows do. */
+.terminal-tab.ended .terminal-tab-name,
+.terminal-tab.ended .terminal-tab-name > span {
+  color: var(--matter-text-faint);
+}
+.terminal-tab-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+}
+.terminal-tab-dot.running {
+  background: var(--matter-text-faint);
+}
+/* What needs the person, as Code marks it: a warn dot with a halo. */
+.terminal-needs-you {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  margin: 0 4px;
+  border-radius: 50%;
+  background: var(--matter-warn);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--matter-warn) 22%, transparent);
+}
+.terminal-tab-close {
+  margin-right: 4px;
+  opacity: 0;
+}
+.terminal-tab:hover .terminal-tab-close,
+.terminal-tab.active .terminal-tab-close,
+.terminal-tab-close:focus-visible {
+  opacity: 1;
+}
+.terminal-tabbar-find {
+  flex: none;
+  margin-bottom: 2px;
+}
+
+/* —— Splits —— */
+
+.terminal-split {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+.terminal-split.down {
+  flex-direction: column;
+}
+.terminal-split-part {
+  position: relative;
+  display: flex;
+  flex-basis: 0;
+  min-width: 0;
+  min-height: 0;
+}
+.terminal-split.down > .terminal-split-part {
+  flex-direction: column;
+}
+.terminal-split-edge {
+  flex: none;
+  position: relative;
+  z-index: 2;
+  background: var(--matter-border-subtle);
+}
+.terminal-split.across > .terminal-split-part > .terminal-split-edge {
+  width: 1px;
+  cursor: col-resize;
+}
+.terminal-split.down > .terminal-split-part > .terminal-split-edge {
+  height: 1px;
+  cursor: row-resize;
+}
+/* A wider reach than the line it shows. */
+.terminal-split-edge::before {
+  content: "";
+  position: absolute;
+  inset: -4px;
+}
+.terminal-split-edge:hover,
+.terminal-split-edge:focus-visible,
+.terminal-split.dragging > .terminal-split-part > .terminal-split-edge {
+  background: var(--matter-accent);
+  outline: none;
+}
+.terminal-split.dragging {
+  user-select: none;
+}
+
+/* —— A pane —— */
+
+.terminal-pane {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+.terminal-pane.dropping::after {
+  content: "";
+  position: absolute;
+  inset: 4px;
+  border: 1.5px dashed var(--matter-accent);
+  border-radius: var(--matter-radius);
+  background: color-mix(in srgb, var(--matter-accent) 8%, transparent);
+  pointer-events: none;
+}
+.terminal-screen {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+/* In a split, the pane the keys go to is the one drawn fully. */
+.terminal-split .terminal-pane:not(.focused) .terminal-screen {
+  opacity: 0.82;
+  transition: opacity var(--matter-motion-quick) var(--matter-ease-out);
+}
+/* The gutter on the left holds each command's mark. */
+.terminal-xterm {
+  position: absolute;
+  inset: 6px 0 4px 16px;
+}
+.terminal-xterm .xterm {
+  height: 100%;
+}
+/* Its computer away, a pane takes no keys, and its cursor says so: the outline
+ * of a terminal without the focus, which xterm.js draws by the focus alone. */
+.terminal-pane.away .terminal-xterm .xterm .xterm-rows .xterm-cursor {
+  /* biome-ignore-start lint/complexity/noImportantStyles: xterm.js's own sheet draws a focused cursor with it, whatever style its program chose. */
+  animation: none !important;
+  border-bottom: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  color: inherit !important;
+  /* biome-ignore-end lint/complexity/noImportantStyles: above. */
+  outline: 1px solid var(--matter-accent);
+  outline-offset: -1px;
+}
+.terminal-elsewhere {
+  position: absolute;
+  right: 12px;
+  bottom: 10px;
+  z-index: 12;
+  padding: 4px 10px;
+  border: 1px solid var(--matter-border);
+  border-radius: var(--matter-radius-pill);
+  background: var(--matter-raised);
+  color: var(--matter-text-secondary);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.terminal-elsewhere:hover {
+  color: var(--matter-text-strong);
+}
+.terminal-pane-problem {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 6px 12px;
+}
+.terminal-link-tip {
+  position: absolute;
+  z-index: 20;
+  padding: 3px 8px;
+  border: 1px solid var(--matter-border-subtle);
+  border-radius: var(--matter-radius-small);
+  background: var(--matter-raised);
+  box-shadow: 0 4px 14px color-mix(in srgb, var(--matter-shadow-color) 22%, transparent);
+  color: var(--matter-text-secondary);
+  font-size: 11.5px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.terminal-ended {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding: 8px 12px;
+  border-top: 1px solid var(--matter-border-subtle);
+  color: var(--matter-text-secondary);
+  font-size: 12.5px;
+}
+
+/* —— Command marks —— */
+
+.terminal-mark-cell {
+  overflow: visible;
+  pointer-events: none;
+}
+.terminal-mark {
+  position: absolute;
+  left: -13px;
+  top: 2px;
+  bottom: 2px;
+  width: 7px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  pointer-events: auto;
+}
+.terminal-mark::before {
+  content: "";
+  position: absolute;
+  left: 2px;
+  top: 0;
+  bottom: 0;
+  width: 3px;
+  border-radius: 2px;
+  background: var(--matter-text-faint);
+  opacity: 0.55;
+}
+.terminal-mark:hover::before,
+.terminal-mark:focus-visible::before {
+  opacity: 1;
+}
+.terminal-mark:focus-visible {
+  outline: 2px solid var(--matter-accent);
+  border-radius: 2px;
+}
+.terminal-mark[data-state="ok"]::before {
+  background: var(--matter-ok);
+}
+.terminal-mark[data-state="failed"]::before {
+  background: var(--matter-danger);
+  opacity: 0.9;
+}
+.terminal-mark[data-state="running"]::before {
+  background: var(--matter-accent);
+  opacity: 0.8;
+}
+/* An agent's command: a diamond at its top, the agent's mark. */
+.terminal-mark.by-agent::after {
+  content: "";
+  position: absolute;
+  left: 0.5px;
+  top: -2px;
+  width: 6px;
+  height: 6px;
+  transform: rotate(45deg);
+  border-radius: 1px;
+  background: var(--matter-accent);
+}
+
+/* One column that shrinks with the panel: sized by its content, the command
+   line, which never wraps, would hold the buttons at their one-line width. */
+.terminal-mark-tools {
+  position: absolute;
+  z-index: 30;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  max-width: min(420px, calc(100% - 24px));
+  padding: 8px;
+  border: 1px solid var(--matter-border-subtle);
+  border-radius: var(--matter-radius);
+  background: var(--matter-raised);
+  box-shadow: 0 8px 28px color-mix(in srgb, var(--matter-shadow-color) 28%, transparent);
+  animation: terminal-rise var(--matter-motion-arrive) var(--matter-ease-out);
+}
+.terminal-mark-line {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+.terminal-mark-line code {
+  display: block;
+  flex: 1;
+  min-width: 0;
+  margin-right: 6px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--matter-font-mono);
+  font-size: 12px;
+  color: var(--matter-text-strong);
+}
+.terminal-mark-about {
+  display: flex;
+  gap: 10px;
+  font-size: 11.5px;
+  color: var(--matter-text-faint);
+}
+.terminal-mark-about [data-state="failed"] {
+  color: var(--matter-danger);
+}
+.terminal-mark-about [data-state="ok"] {
+  color: var(--matter-ok);
+}
+.terminal-mark-problem {
+  margin: 0;
+  font-size: 11.5px;
+  color: var(--matter-danger);
+}
+
+/* —— Find —— */
+
+.terminal-find {
+  position: absolute;
+  top: 8px;
+  right: 14px;
+  z-index: 25;
+  /* In a narrow pane the field gives way, and in a narrower one the buttons
+     go under it: none of it leaves the pane. */
+  max-width: calc(100% - 28px);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 2px;
+  padding: 4px;
+  border: 1px solid var(--matter-border-subtle);
+  border-radius: var(--matter-radius);
+  background: var(--matter-raised);
+  box-shadow: 0 8px 24px color-mix(in srgb, var(--matter-shadow-color) 24%, transparent);
+  animation: terminal-rise var(--matter-motion-arrive) var(--matter-ease-out);
+}
+.terminal-find input {
+  flex: 0 1 200px;
+  width: 200px;
+  min-width: 56px;
+}
+.terminal-find-count {
+  flex: none;
+  min-width: 72px;
+  padding: 0 6px;
+  text-align: center;
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--matter-text-faint);
+  white-space: nowrap;
+}
+
+/* —— A proposal at the prompt —— */
+
+.terminal-proposal-at {
+  position: absolute;
+  left: 12px;
+  right: 18px;
+  z-index: 15;
+  max-width: 760px;
+}
+.terminal-proposal {
+  padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, var(--matter-accent) 45%, var(--matter-border-subtle));
+  border-radius: var(--matter-radius);
+  background: color-mix(in srgb, var(--matter-accent) 7%, var(--matter-raised));
+  box-shadow: 0 6px 22px color-mix(in srgb, var(--matter-shadow-color) 18%, transparent);
+  animation: terminal-rise var(--matter-motion-arrive) var(--matter-ease-out);
+}
+.terminal-proposal-who {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: 12.5px;
+  color: var(--matter-text-secondary);
+}
+.terminal-proposal-who .terminal-icon {
+  color: var(--matter-accent);
+}
+.terminal-proposal-who strong {
+  color: var(--matter-text-strong);
+  font-weight: 600;
+}
+.terminal-proposal-asks {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.terminal-proposal-why {
+  margin: 4px 0 8px;
+  font-size: 13px;
+  color: var(--matter-text);
+  overflow-wrap: anywhere;
+}
+.terminal-command {
+  margin: 0;
+  max-height: 180px;
+  overflow: auto;
+  padding: 8px 10px;
+  border-radius: var(--matter-radius-small);
+  background: var(--matter-sunken);
+  color: var(--matter-text-strong);
+  font-family: var(--matter-font-mono);
+  font-size: 12.5px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.terminal-revealed {
+  padding: 0 3px;
+  margin: 0 1px;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--matter-warn) 22%, transparent);
+  color: var(--matter-warn);
+  font-size: 0.85em;
+  outline: 1px solid color-mix(in srgb, var(--matter-warn) 55%, transparent);
+}
+.terminal-revealed.bidi {
+  background: color-mix(in srgb, var(--matter-danger) 22%, transparent);
+  color: var(--matter-danger);
+  outline-color: color-mix(in srgb, var(--matter-danger) 55%, transparent);
+}
+.terminal-proposal-warn {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 8px 0 0;
+  font-size: 12px;
+  color: var(--matter-warn);
+}
+/* In a narrow pane the answers go under what the proposal waits for, and
+   under each other, never out of the card. */
+.terminal-proposal-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px 10px;
+  margin-top: 8px;
+  min-height: 28px;
+}
+.terminal-proposal-state {
+  flex: 1 1 140px;
+  min-width: 0;
+  font-size: 12px;
+  color: var(--matter-text-secondary);
+}
+.terminal-proposal-where {
+  display: flex;
+  gap: 0.3em;
+  min-width: 0;
+  white-space: nowrap;
+}
+.terminal-proposal-where code {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  direction: rtl;
+  text-align: left;
+}
+.terminal-proposal-state code,
+.terminal-ended code {
+  font-family: var(--matter-font-mono);
+  font-size: 11.5px;
+  color: var(--matter-text);
+  overflow-wrap: anywhere;
+}
+.terminal-proposal-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+  max-width: 100%;
+}
+/* As tall as the command, up to a few lines, then it scrolls. */
+.terminal-proposal-edit {
+  width: 100%;
+  min-height: 2lh;
+  max-height: 180px;
+  field-sizing: content;
+  font-size: 12.5px;
+}
+.terminal-proposal-problem {
+  margin: 8px 0 0;
+  font-size: 12px;
+  color: var(--matter-danger);
+}
+.terminal-proposal-deny {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+  align-items: center;
+  max-width: 100%;
+}
+.terminal-proposal-deny input {
+  flex: 1 1 80px;
+  max-width: 240px;
+  min-width: 0;
+}
+.terminal-proposal-more {
+  margin: 8px 0 0;
+  padding-top: 6px;
+  border-top: 1px solid var(--matter-border-subtle);
+  font-size: 11.5px;
+  color: var(--matter-text-faint);
+}
+
+/* —— The card under an agent's call —— */
+
+/* The conversation draws tool calls in its code font; the card is Terminal's own. */
+.terminal-call {
+  display: grid;
+  /* The folder's nowrap line must not set the grid track's minimum width. */
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  font-family: var(--matter-font);
+}
+/* Under the call, the card is the proposal alone, inside Matter's frame. */
+.terminal-call .terminal-proposal {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  animation: none;
+  box-shadow: none;
+}
+.terminal-call .terminal-proposal-why {
+  margin-top: 0;
+}
+.terminal-call-outcome {
+  margin: 0;
+  font-size: 12.5px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--matter-text);
+}
+.terminal-call-output {
+  margin: 0;
+  max-height: 220px;
+  overflow: auto;
+  padding: 8px 10px;
+  border-radius: var(--matter-radius-small);
+  background: var(--matter-sunken);
+  color: var(--matter-text);
+  font-family: var(--matter-font-mono);
+  font-size: 12px;
+  line-height: 1.4;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.terminal-paste-preview {
+  margin: 0;
+  max-height: 240px;
+  overflow: auto;
+  padding: 8px 10px;
+  border-radius: var(--matter-radius-small);
+  background: var(--matter-sunken);
+  font-family: var(--matter-font-mono);
+  font-size: 12px;
+  white-space: pre;
+}
+
+/* —— Sidebar —— */
+
+.terminal-sidebar {
+  /* A row's menu opens over it (Sidebar's Row). */
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  height: 100%;
+  min-height: 0;
+  padding: 8px 6px;
+  /* A computer's name over its block lines up with the rows' names. */
+  --matter-computer-inset: 8px;
+}
+/* As Code's search field, with its magnifier. */
+.terminal-search {
+  flex: none;
+}
+.terminal-rows {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-auto-rows: max-content;
+  gap: 1px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+/* Their computer away: as last read, quiet even when reached for. */
+:is(.terminal-rows, .terminal-ended-group)[data-away] {
+  opacity: 0.7;
+}
+.terminal-rows-scroll {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-auto-rows: max-content;
+  gap: 6px;
+  min-height: 0;
+  overflow-y: auto;
+}
+.terminal-ended-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  min-width: 0;
+  padding: 4px 0 2px 2px;
+}
+/* The fold has a label; the kit makes the neighbouring icons quiet. */
+.terminal-ended-toggle:not(:hover, :focus-visible) {
+  border-color: transparent;
+}
+.terminal-ended-count {
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+.terminal-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  border-radius: var(--matter-radius-small);
+}
+.terminal-row:hover {
+  background: color-mix(in srgb, var(--matter-text) 6%, transparent);
+}
+.terminal-row.current {
+  background: color-mix(in srgb, var(--matter-accent) 15%, transparent);
+}
+/* Beside the current one in a split: in view too, so its name is a step lit. */
+.terminal-row.shown {
+  background: color-mix(in srgb, var(--matter-accent) 6%, transparent);
+}
+/* One line, as T3 Code's terminal list: icon, name, and at the right what
+   runs there or what needs the person. Its buttons have room at rest. */
+.terminal-row-open {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  min-width: 0;
+  height: 30px;
+  padding: 0 30px 0 8px;
+  border: 0;
+  background: transparent;
+  color: var(--matter-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  border-radius: var(--matter-radius-small);
+}
+.terminal-row.ended .terminal-row-open {
+  padding-right: 54px;
+}
+.terminal-row-open:focus-visible {
+  outline: 2px solid var(--matter-accent);
+  outline-offset: -2px;
+}
+.terminal-row-glyph {
+  flex: none;
+  color: var(--matter-text-faint);
+}
+.terminal-row-glyph[data-state="running"] {
+  color: var(--matter-accent);
+}
+.terminal-row-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+  color: var(--matter-text-strong);
+}
+.terminal-row.ended .terminal-row-glyph,
+.terminal-row.ended .terminal-row-name {
+  color: var(--matter-text-faint);
+}
+.terminal-row-job {
+  flex: none;
+  max-width: 45%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--matter-font-mono);
+  font-size: 11px;
+  color: var(--matter-text-faint);
+}
+.terminal-row-unseen {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--matter-accent);
+}
+.terminal-row-restart {
+  position: absolute;
+  right: 26px;
+  opacity: 0;
+}
+.terminal-row:is(:hover, :focus-within, [data-menu]) .terminal-row-restart,
+.terminal-row-restart:focus-visible {
+  opacity: 1;
+}
+.terminal-row-close {
+  position: absolute;
+  right: 4px;
+  opacity: 0;
+}
+.terminal-row:is(:hover, :focus-within, [data-menu]) .terminal-row-close,
+.terminal-row-close:focus-visible {
+  opacity: 1;
+}
+/* Under a finger, as Matter's own frame: a target of 40 px, and what hover
+   would show stays in sight, so no control is there unseen. A tab behind
+   has no close: its whole face picks it, and once in front its close sits
+   beside what picks it, never over it. Tabs keep their width and the strip
+   scrolls sideways rather than squeeze them. */
+@media (pointer: coarse) {
+  .terminal-tab {
+    flex: none;
+  }
+  .terminal-tab-pick {
+    min-width: 64px;
+  }
+  .terminal-tab-pick,
+  .terminal-row-open {
+    height: 40px;
+  }
+  .terminal-row-open {
+    padding-right: 44px;
+  }
+  .terminal-row.ended .terminal-row-open {
+    padding-right: 88px;
+  }
+  .terminal-row-restart {
+    right: 46px;
+  }
+  .terminal-tab-close,
+  .terminal-row-restart,
+  .terminal-row-close {
+    opacity: 1;
+  }
+  .terminal-tab:not(.active) .terminal-tab-close {
+    display: none;
+  }
+}
+@keyframes terminal-rise {
+  from {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+}
+
+.terminal-gluon {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  min-height: 240px;
+  height: 100%;
+}
+/* The way to Terminal's window, where Matter's frame doesn't give it: a quiet
+   button over the screen's corner, there while the pointer is on the terminal
+   or the keyboard is on the button. It takes no row: a holder's own head
+   stays the only one. */
+.terminal-gluon-open {
+  position: absolute;
+  top: 6px;
+  right: 16px;
+  z-index: 2;
+  opacity: 0;
+  transition: opacity 120ms;
+}
+.terminal-gluon:hover .terminal-gluon-open,
+.terminal-gluon-open:focus-within {
+  opacity: 1;
+}
+
+.terminal-icon-12 {
+  width: 12px;
+  height: 12px;
+}
+.terminal-icon-14 {
+  width: 14px;
+  height: 14px;
+}
+.terminal-icon-16 {
+  width: 16px;
+  height: 16px;
+}
+.terminal-icon-20 {
+  width: 20px;
+  height: 20px;
+}
+
+/* Why the agent couldn't name a terminal, under its row. */
+.terminal-row-problem {
+  margin: 2px 8px 6px;
+}

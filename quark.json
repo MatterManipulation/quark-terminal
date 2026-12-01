@@ -1,0 +1,65 @@
+{
+  "id": "terminal",
+  "title": "Terminal",
+  "version": "0.5.0",
+  "kit": "2026.11.30.14",
+  "description": "Terminals where agents suggest commands, and you run, edit or deny each one.",
+  "window": {
+    "width": 980,
+    "height": 640
+  },
+  "settingsPages": [
+    {
+      "id": "terminal",
+      "title": "Terminal"
+    }
+  ],
+  "permissions": [
+    {
+      "id": "propose",
+      "title": "Open terminals and suggest commands for you to run"
+    },
+    {
+      "id": "read",
+      "title": "Read your terminals"
+    }
+  ],
+  "files": [
+    "shell/.zshenv",
+    "shell/.zprofile",
+    "shell/.zshrc",
+    "shell/.zlogin",
+    "shell/integration.zsh",
+    "shell/integration.bash",
+    "shell/integration.fish",
+    "shell/integration.ps1",
+    "fonts/SymbolsNerdFontMono-Regular.ttf",
+    "fonts/SymbolsNerdFont-LICENSE.txt",
+    "fonts/SymbolsNerdFont-OFL-1.1.txt",
+    "fonts/SymbolsNerdFont-Apache-2.0.txt",
+    "fonts/SymbolsNerdFont-README.md",
+    "THIRD-PARTY-NOTICES.md"
+  ],
+  "guides": [
+    {
+      "title": "Run an agent's command",
+      "body": "An agent's command appears at its chosen terminal, with its reason and folder. Choose **Run**, **Edit** or **Deny**. You can give a reason when denying. A command waits for a free prompt and runs in the folder shown. **Run** on a shell code block in chat opens a new terminal in that chat's folder. If it fails, the block says whether the code ran."
+    },
+    {
+      "title": "Let agents use your terminals",
+      "body": "In **Allowed actions**, **Open terminals and suggest commands for you to run** lets agents open terminals. The opening card asks you to approve its shell and folder. **Read your terminals** lets agents list your terminals and read their screens."
+    },
+    {
+      "title": "Find your way around",
+      "body": "The sidebar lists every terminal, running ones first. **Split right** and **Split down** share a tab between terminals. Each finished command has a mark beside it: hover it to copy the command or its output, or run it again. Hold ⌘ (Ctrl elsewhere) and click a link to open it, and at the terminal's own computer a file path too. There, drop a file on a terminal to type its path. The tab strip appears with two or more tabs. Right-click a terminal, or focus it and press Menu or Shift+F10, for Find…, Rename terminal… or Generate name, which has your Quick answers model name it from what it ran."
+    },
+    {
+      "title": "After Matter restarts",
+      "body": "Terminals end when Matter quits. When it starts again, each one is listed with its last screen, and **Start again** opens a new shell in the same folder, under the old output."
+    },
+    {
+      "title": "In another quark",
+      "body": "Add a terminal as a gluon to use its shell and output in another quark. It stays in Terminal's list and keeps running when either view closes."
+    }
+  ]
+}

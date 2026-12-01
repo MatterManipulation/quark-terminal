@@ -1,0 +1,152 @@
+// A pane's gutter: each command's place in its buffer, from where the twin
+// said its marks were, and the mark drawn beside it that opens its tools.
+// It owns its markers and decorations; `clear` takes them all away.
+
+import type { IDecoration, IMarker, Terminal } from "@xterm/xterm";
+import { agentLabel, type BlockInfo, type MarkAt } from "../src/model.js";
+
+interface PaneBlock {
+  info: BlockInfo;
+  prompt?: IMarker;
+  /** Where its output starts: the line after the command the person typed. */
+  output?: IMarker;
+  /** Where its end mark was printed: the line after its output. */
+  end?: IMarker;
+  decoration?: IDecoration;
+  /** The rows its decoration spans, to know when to draw it again. */
+  rows?: number;
+  element?: HTMLElement;
+}
+
+export class PaneMarks {
+  private blocks = new Map<number, PaneBlock>();
+
+  constructor(
+    private readonly term: Terminal,
+    /** The folder a command without its info yet ran in. */
+    private readonly cwd: () => string,
+    /** The person points at a command's mark. */
+    private readonly open: (block: BlockInfo, mark: HTMLElement) => void,
+  ) {}
+
+  /** What the backend says of commands: their lines, how they ended, who proposed them. */
+  learn(infos: readonly BlockInfo[]): void {
+    for (const info of infos) {
+      const block = this.blocks.get(info.id) ?? { info };
+      block.info = info;
+      this.blocks.set(info.id, block);
+      this.decorate(block);
+    }
+  }
+
+  /** Marks the twin met, as lines from the cursor once their chunk is written. */
+  place(marks: readonly MarkAt[]): void {
+    for (const mark of marks) {
+      const marker = this.term.registerMarker(mark.offset);
+      if (!marker) continue;
+      const block = this.blocks.get(mark.block) ?? { info: { id: mark.block, cwd: this.cwd() } };
+      this.blocks.set(mark.block, block);
+      if (mark.at === "end") {
+        block.end?.dispose();
+        block.end = marker;
+      } else if (mark.at === "command") {
+        block.output?.dispose();
+        block.output = marker;
+      } else {
+        block.prompt?.dispose();
+        block.prompt = marker;
+        marker.onDispose(() => {
+          block.decoration?.dispose();
+          block.output?.dispose();
+          block.end?.dispose();
+          this.blocks.delete(mark.block);
+        });
+      }
+      this.decorate(block);
+    }
+  }
+
+  /** Lines wrapped again at a new size: each mark spans its command anew. */
+  redraw(): void {
+    for (const block of this.blocks.values()) this.decorate(block);
+  }
+
+  /** The folder the shell was in when line `y` was printed. */
+  cwdAt(y: number): string | undefined {
+    let best: PaneBlock | undefined;
+    for (const block of this.blocks.values())
+      if (block.prompt && !block.prompt.isDisposed && block.prompt.line <= y)
+        if (!best?.prompt || block.prompt.line > best.prompt.line) best = block;
+    return best?.info.cwd;
+  }
+
+  /** Every mark goes: the screen is cleared or drawn afresh, or the pane goes. */
+  clear(): void {
+    for (const block of this.blocks.values()) {
+      block.decoration?.dispose();
+      block.prompt?.dispose();
+      block.output?.dispose();
+      block.end?.dispose();
+    }
+    this.blocks.clear();
+  }
+
+  private decorate(block: PaneBlock) {
+    if (!block.prompt || block.prompt.isDisposed || !block.info.command) return;
+    // A finished command's mark runs from its prompt to its last line of output.
+    const rows =
+      block.end && !block.end.isDisposed ? Math.max(1, block.end.line - block.prompt.line) : 1;
+    if (block.decoration && block.rows !== rows) {
+      block.decoration.dispose();
+      block.decoration = undefined;
+      block.element = undefined;
+    }
+    if (!block.decoration) {
+      const decoration = this.term.registerDecoration({
+        marker: block.prompt,
+        x: 0,
+        width: 1,
+        height: rows,
+        layer: "top",
+      });
+      block.rows = rows;
+      if (!decoration) return;
+      block.decoration = decoration;
+      decoration.onRender((element) => {
+        if (block.element === element) return;
+        block.element = element;
+        element.classList.add("terminal-mark-cell");
+        const mark = document.createElement("button");
+        mark.type = "button";
+        mark.className = "terminal-mark";
+        const open = () => this.open(block.info, mark);
+        mark.addEventListener("pointerenter", open);
+        mark.addEventListener("focus", open);
+        mark.addEventListener("click", open);
+        element.append(mark);
+        styled(block);
+      });
+    }
+    styled(block);
+  }
+}
+
+/** A mark says how its command is: running, ended well, or failed, and who proposed it. */
+function styled(block: PaneBlock) {
+  const mark = block.element?.querySelector<HTMLButtonElement>(".terminal-mark");
+  if (!mark) return;
+  const { info } = block;
+  const state = info.exit === undefined ? "running" : info.exit === 0 ? "ok" : "failed";
+  mark.dataset.state = state;
+  // The rows the mark spans, and of them the prompt and the command's line,
+  // which its tools never cover.
+  const { prompt, output } = block;
+  const typed = prompt && output && !output.isDisposed ? Math.max(1, output.line - prompt.line) : 1;
+  mark.dataset.rows = String(block.rows ?? 1);
+  mark.dataset.typed = String(typed);
+  mark.classList.toggle("by-agent", info.by !== undefined);
+  mark.setAttribute(
+    "aria-label",
+    `${info.command ?? ""}${state === "failed" ? `, failed (code ${info.exit})` : state === "running" ? ", running" : ""}${info.by ? `, proposed by ${agentLabel(info.by)}` : ""}`,
+  );
+}
