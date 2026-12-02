@@ -46,6 +46,9 @@ const printedBy = (terminal: Terminal, state: State, run: string) => {
     ? undefined
     : outputOf(terminal.twin.xterm.buffer.normal, state.blocks, state.numbered, block);
 };
+/** Answers a terminal gives to "where is the cursor?", none or more. */
+// biome-ignore lint/suspicious/noControlCharactersInRegex: each starts with ESC.
+const CURSOR_REPORTS = /^(\x1b\[\d+;\d+R)*$/;
 /** Until the line `text` is printed on its own, as a command's output: the
  * command line that prints it spells it otherwise. */
 const untilPrinted = (terminal: Terminal, text: string) =>
@@ -223,7 +226,12 @@ for (const [name, program] of Object.entries(shells)) {
           // Each a write of its own, sent at once: the relay, as Matter does,
           // refuses a write while another waits, so the terminal must queue them.
           // The third asks where the cursor is: the twin's answer is a write too.
-          const typed = ["echo 1\r", "echo 2\r", "printf '\\033[6n'; read -rs -d R at; echo 3\r"];
+          // PowerShell has no `read`: bash reads the answer for it.
+          const asks =
+            name === "pwsh"
+              ? "bash -c 'printf ''\\033[6n''; read -rs -d R at'; echo 3\r"
+              : "printf '\\033[6n'; read -rs -d R at; echo 3\r";
+          const typed = ["echo 1\r", "echo 2\r", asks];
           yield* Effect.all(
             typed.map((keys) => terminal.input("pane-one", keys)),
             { concurrency: "unbounded", discard: true },
@@ -265,7 +273,11 @@ for (const [name, program] of Object.entries(shells)) {
         yield* terminal.input("pane-one", pasted);
         yield* until(terminal, finished(1));
         expect(readFileSync(join(home, "pasted"), "utf8")).toBe(pasted);
-        expect(writes.join("")).toBe(pasted);
+        // The paste whole, then only the twin's answers to the shell's own
+        // questions: PowerShell asks where the cursor is at its next prompt.
+        const sent = writes.join("");
+        expect(sent.slice(0, pasted.length)).toBe(pasted);
+        expect(sent.slice(pasted.length)).toMatch(CURSOR_REPORTS);
         expect(Math.max(...writes.map((each) => Buffer.byteLength(each)))).toBeLessThanOrEqual(
           65_536,
         );
