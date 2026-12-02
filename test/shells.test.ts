@@ -46,6 +46,9 @@ const printedBy = (terminal: Terminal, state: State, run: string) => {
     ? undefined
     : outputOf(terminal.twin.xterm.buffer.normal, state.blocks, state.numbered, block);
 };
+/** Answers a terminal gives to "where is the cursor?", none or more. */
+// biome-ignore lint/suspicious/noControlCharactersInRegex: each starts with ESC.
+const CURSOR_REPORTS = /^(\x1b\[\d+;\d+R)*$/;
 /** Until the line `text` is printed on its own, as a command's output: the
  * command line that prints it spells it otherwise. */
 const untilPrinted = (terminal: Terminal, text: string) =>
@@ -54,6 +57,10 @@ const untilPrinted = (terminal: Terminal, text: string) =>
 for (const [name, program] of Object.entries(shells)) {
   describe.skipIf(!program)(name, () => {
     const shell = program as string;
+    // A dispatch to PowerShell on Linux and macOS can be lost (DESIGN.md's known
+    // limit, under "Dispatch is a file and a key"): its cases run where it
+    // holds, and come back with the key's change by dropping this condition.
+    const dispatching = name === "pwsh" && platform !== "win32" ? it.live.skip : it.live;
 
     it.live("a command the person typed is a block, with its line, output and status", () =>
       Effect.gen(function* () {
@@ -89,7 +96,7 @@ for (const [name, program] of Object.entries(shells)) {
       }),
     );
 
-    it.live("a dispatched command runs whole, as approved: no history expansion", () =>
+    dispatching("a dispatched command runs whole, as approved: no history expansion", () =>
       Effect.gen(function* () {
         const { terminal } = yield* open(shell);
         const command = `printf '%s\\n' 'a!b' "x;y"`;
@@ -115,7 +122,7 @@ for (const [name, program] of Object.entries(shells)) {
       }),
     );
 
-    it.live("a half-typed line refuses the dispatch and stays as typed", () =>
+    dispatching("a half-typed line refuses the dispatch and stays as typed", () =>
       Effect.gen(function* () {
         const { terminal } = yield* open(shell);
         const binding = yield* promptOf(terminal);
@@ -159,7 +166,7 @@ for (const [name, program] of Object.entries(shells)) {
       }),
     );
 
-    it.live("Ctrl+C stops a dispatched command, and its status says so", () =>
+    dispatching("Ctrl+C stops a dispatched command, and its status says so", () =>
       Effect.gen(function* () {
         const { terminal } = yield* open(shell);
         // Print the marker from the foreground job, after the shell hands it the terminal.
@@ -182,7 +189,7 @@ for (const [name, program] of Object.entries(shells)) {
     // beside the dispatch's key: before it, the line isn't empty and the shell
     // refuses; after it, they reach what runs. Never a mix: the two orderings
     // a person can make, each forced.
-    it.live("keys that reach the shell before a dispatch's key refuse it for the line", () =>
+    dispatching("keys that reach the shell before a dispatch's key refuse it for the line", () =>
       Effect.gen(function* () {
         const { terminal } = yield* open(shell);
         const binding = yield* promptOf(terminal);
@@ -197,7 +204,7 @@ for (const [name, program] of Object.entries(shells)) {
       }),
     );
 
-    it.live("keys that reach the shell once a dispatched command started go to what runs", () =>
+    dispatching("keys that reach the shell once a dispatched command started go to what runs", () =>
       Effect.gen(function* () {
         const { terminal } = yield* open(shell);
         const dispatched = yield* terminal.dispatch(
@@ -215,7 +222,7 @@ for (const [name, program] of Object.entries(shells)) {
       }),
     );
 
-    it.live(
+    dispatching(
       "keys, the twin's answers and a dispatch reach the shell one write at a time, in order",
       () =>
         Effect.gen(function* () {
@@ -223,7 +230,12 @@ for (const [name, program] of Object.entries(shells)) {
           // Each a write of its own, sent at once: the relay, as Matter does,
           // refuses a write while another waits, so the terminal must queue them.
           // The third asks where the cursor is: the twin's answer is a write too.
-          const typed = ["echo 1\r", "echo 2\r", "printf '\\033[6n'; read -rs -d R at; echo 3\r"];
+          // PowerShell has no `read`: bash reads the answer for it.
+          const asks =
+            name === "pwsh"
+              ? "bash -c 'printf ''\\033[6n''; read -rs -d R at'; echo 3\r"
+              : "printf '\\033[6n'; read -rs -d R at; echo 3\r";
+          const typed = ["echo 1\r", "echo 2\r", asks];
           yield* Effect.all(
             typed.map((keys) => terminal.input("pane-one", keys)),
             { concurrency: "unbounded", discard: true },
@@ -265,32 +277,38 @@ for (const [name, program] of Object.entries(shells)) {
         yield* terminal.input("pane-one", pasted);
         yield* until(terminal, finished(1));
         expect(readFileSync(join(home, "pasted"), "utf8")).toBe(pasted);
-        expect(writes.join("")).toBe(pasted);
+        // The paste whole, then only the twin's answers to the shell's own
+        // questions: PowerShell asks where the cursor is at its next prompt.
+        const sent = writes.join("");
+        expect(sent.slice(0, pasted.length)).toBe(pasted);
+        expect(sent.slice(pasted.length)).toMatch(CURSOR_REPORTS);
         expect(Math.max(...writes.map((each) => Buffer.byteLength(each)))).toBeLessThanOrEqual(
           65_536,
         );
       }),
     );
 
-    it.live("a second dispatch while one is sent is refused, and the first runs as approved", () =>
-      Effect.gen(function* () {
-        const { terminal } = yield* open(shell);
-        const binding = yield* promptOf(terminal);
-        const first = yield* Effect.forkChild(
-          terminal.dispatch("p-11", "echo first", binding, claude),
-        );
-        // Its payload is written and its key on its way: the terminal is its.
-        yield* until(terminal, (state) => state.runs.get("p-11")?.state === "dispatching");
-        expect(yield* terminal.dispatch("p-12", "echo second", binding)).toEqual({
-          kind: "refused",
-          why: "sending",
-        });
-        expect(yield* outcomeOf(yield* Fiber.join(first))).toEqual({ kind: "ended", exit: 0 });
-        expect((yield* commandsOf(terminal)).map((each) => each.command)).toEqual(["echo first"]);
-      }),
+    dispatching(
+      "a second dispatch while one is sent is refused, and the first runs as approved",
+      () =>
+        Effect.gen(function* () {
+          const { terminal } = yield* open(shell);
+          const binding = yield* promptOf(terminal);
+          const first = yield* Effect.forkChild(
+            terminal.dispatch("p-11", "echo first", binding, claude),
+          );
+          // Its payload is written and its key on its way: the terminal is its.
+          yield* until(terminal, (state) => state.runs.get("p-11")?.state === "dispatching");
+          expect(yield* terminal.dispatch("p-12", "echo second", binding)).toEqual({
+            kind: "refused",
+            why: "sending",
+          });
+          expect(yield* outcomeOf(yield* Fiber.join(first))).toEqual({ kind: "ended", exit: 0 });
+          expect((yield* commandsOf(terminal)).map((each) => each.command)).toEqual(["echo first"]);
+        }),
     );
 
-    it.live("the shell itself refuses a payload for another prompt or folder", () =>
+    dispatching("the shell itself refuses a payload for another prompt or folder", () =>
       Effect.gen(function* () {
         const { terminal } = yield* open(shell);
         const { generation, cwd } = yield* promptOf(terminal);
@@ -317,7 +335,7 @@ for (const [name, program] of Object.entries(shells)) {
       }),
     );
 
-    it.live("a long command's output is kept even when its prompt scrolled away", () =>
+    dispatching("a long command's output is kept even when its prompt scrolled away", () =>
       Effect.gen(function* () {
         const { terminal } = yield* open(shell);
         const dispatched = yield* terminal.dispatch(

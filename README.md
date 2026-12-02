@@ -79,4 +79,5 @@ Choose Terminal's allowed actions in Matter's settings. Agents need permission t
 ## Limits
 
 - On Windows and Linux, Ctrl with a letter stays with the shell. Choose other keys for Terminal's commands.
+- In a PowerShell terminal on macOS or Linux, a command you approve for an agent, or a code block you **Run**, can be lost: it doesn't run, Terminal says it can't tell whether it ran, and a few stray characters can appear on your line. What you type yourself works, and Windows isn't affected. Until this is fixed, use bash, zsh or fish for terminals agents send commands to: Terminal's settings page chooses the shell.
 - From another computer's Matter or a phone, file paths stay plain text and dropped or pasted files aren't typed: both name things on your own device, not on the terminal's computer.
