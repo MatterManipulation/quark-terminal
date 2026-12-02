@@ -67,10 +67,21 @@ function Global:prompt {
 $Global:__mt_dispatches = 0
 if (Get-Module -Name PSReadLine) {
   $Global:__mt_dispatches = 1
+  # PSReadLine 2.2 and later (PowerShell 7.3 and later) read a line only when
+  # told the last command's status; 2.0 and 2.1 (Windows PowerShell's) take
+  # no status. Called the other way, ReadLine fails and every line is empty.
+  $Global:__mt_lastStatus = [bool](
+    @([Microsoft.PowerShell.PSConsoleReadLine]::ReadLine.OverloadDefinitions) -match 'lastRunStatus')
 
   # The line the person entered, as PSReadLine read it, starts a command.
   function Global:PSConsoleHostReadLine {
-    $line = [Microsoft.PowerShell.PSConsoleReadLine]::ReadLine($Host.Runspace, $ExecutionContext)
+    # First, as PSReadLine's own does: anything run before resets it.
+    $status = $?
+    $line = if ($Global:__mt_lastStatus) {
+      [Microsoft.PowerShell.PSConsoleReadLine]::ReadLine($Host.Runspace, $ExecutionContext, $status)
+    } else {
+      [Microsoft.PowerShell.PSConsoleReadLine]::ReadLine($Host.Runspace, $ExecutionContext)
+    }
     if ($line.Trim().Length -gt 0) {
       $fields = "C;cl=$(__mt_Escape $line)"
       if ($Global:__mt_run) { $fields += ";run=$Global:__mt_run"; $Global:__mt_run = $null }
