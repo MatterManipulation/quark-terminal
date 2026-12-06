@@ -119,9 +119,16 @@ const refused = (code: string, message: string): Reply => ({
 
 let root: Root | undefined;
 let host: HTMLElement | undefined;
+// One hook: Vitest runs afterEach hooks last first, so a separate one that
+// let go of `root` ran before this unmount, and every test's tree stayed
+// drawn. A pane left so heard a later test's `resized()` and sent its size
+// SETTLE_MS on, outside act(), at times after the file's jsdom had gone:
+// "window is not defined".
 afterEach(() => {
   act(() => root?.unmount());
   host?.remove();
+  root = undefined;
+  host = undefined;
 });
 
 /** Draws `node` in a window bound to `terminal`. */
@@ -133,9 +140,6 @@ function draw(node: React.ReactNode, terminal: ReturnType<typeof portOf> = portO
   }
   act(() => root?.render(terminal.window(node).element));
 }
-afterEach(() => {
-  root = undefined;
-});
 
 const byRole = (role: string, name: string | RegExp) =>
   [
