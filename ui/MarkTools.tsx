@@ -259,12 +259,16 @@ function useLeaving(tools: RefObject<HTMLElement | null>, onClose: () => void) {
       if (on) stay();
       else away();
     };
+    // A finger lifted has gone nowhere: a press elsewhere closes them for it.
+    const left = ({ pointerType }: PointerEvent) => {
+      if (pointerType !== "touch") away();
+    };
     document.addEventListener("pointermove", moved);
-    document.documentElement.addEventListener("pointerleave", away);
+    document.documentElement.addEventListener("pointerleave", left);
     return () => {
       stay();
       document.removeEventListener("pointermove", moved);
-      document.documentElement.removeEventListener("pointerleave", away);
+      document.documentElement.removeEventListener("pointerleave", left);
     };
   }, [tools]);
 }

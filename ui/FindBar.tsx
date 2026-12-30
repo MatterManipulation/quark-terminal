@@ -1,7 +1,8 @@
 // Find in a terminal's scrollback: as the person types, with the count of
-// matches, case and pattern toggles, next and previous.
+// matches, case and pattern toggles, next and previous. In the hand it is the
+// page's bar, on the keyboard, without the toggles.
 
-import { Button, TextField, Tooltip } from "@matter/ui";
+import { Button, TextField, Tooltip, useEscapeToClose, useInHand, WindowDock } from "@matter/ui";
 import type { SearchAddon } from "@xterm/addon-search";
 import { type RefObject, useEffect, useRef, useState } from "react";
 import { Icon } from "./icons.js";
@@ -60,7 +61,10 @@ export function FindBar({
       ? "No results"
       : `${results.index + 1} of ${results.count}`;
 
-  return (
+  const inHand = useInHand();
+  // Back closes it before it leaves the terminal.
+  useEscapeToClose(onClose, inHand);
+  const bar = (
     <search ref={box} className="terminal-find" aria-label="Find in terminal">
       <TextField
         ref={field}
@@ -86,36 +90,40 @@ export function FindBar({
       <span className="terminal-find-count" aria-live="polite">
         {count}
       </span>
-      <Tooltip label="Match case">
-        <Button
-          type="button"
-          className="terminal-find-toggle"
-          variant="ghost"
-          active={caseSensitive}
-          aria-pressed={caseSensitive}
-          aria-label="Match case"
-          onClick={() => {
-            setCase(!caseSensitive);
-            find(true, true, { query, caseSensitive: !caseSensitive, regex });
-          }}
-          icon={<Icon name="case" />}
-        />
-      </Tooltip>
-      <Tooltip label="Use a regular expression">
-        <Button
-          type="button"
-          className="terminal-find-toggle"
-          variant="ghost"
-          active={regex}
-          aria-pressed={regex}
-          aria-label="Use a regular expression"
-          onClick={() => {
-            setRegex(!regex);
-            find(true, true, { query, caseSensitive, regex: !regex });
-          }}
-          icon={<Icon name="regex" />}
-        />
-      </Tooltip>
+      {!inHand && (
+        <>
+          <Tooltip label="Match case">
+            <Button
+              type="button"
+              className="terminal-find-toggle"
+              variant="ghost"
+              active={caseSensitive}
+              aria-pressed={caseSensitive}
+              aria-label="Match case"
+              onClick={() => {
+                setCase(!caseSensitive);
+                find(true, true, { query, caseSensitive: !caseSensitive, regex });
+              }}
+              icon={<Icon name="case" />}
+            />
+          </Tooltip>
+          <Tooltip label="Use a regular expression">
+            <Button
+              type="button"
+              className="terminal-find-toggle"
+              variant="ghost"
+              active={regex}
+              aria-pressed={regex}
+              aria-label="Use a regular expression"
+              onClick={() => {
+                setRegex(!regex);
+                find(true, true, { query, caseSensitive, regex: !regex });
+              }}
+              icon={<Icon name="regex" />}
+            />
+          </Tooltip>
+        </>
+      )}
       <Tooltip label="Previous match">
         <Button
           type="button"
@@ -146,4 +154,5 @@ export function FindBar({
       </Tooltip>
     </search>
   );
+  return inHand ? <WindowDock label="Find">{bar}</WindowDock> : bar;
 }

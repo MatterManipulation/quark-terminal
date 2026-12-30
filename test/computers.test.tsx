@@ -312,7 +312,7 @@ function sidebarOn(
       onRestart={(id) => did.push(`restart ${id}`)}
       onClearEnded={() => did.push("clear ended")}
       onRename={(id, name) => did.push(`rename ${id} ${name}`)}
-      onCreate={() => did.push("new")}
+      onCreate={() => void did.push("new")}
     />,
     { at: { view: "terminals", params: {} } },
   );

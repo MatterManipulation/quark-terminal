@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- On a phone the list of terminals is a page of its own, each terminal with its folder and what runs there, or the command an agent waits to run. Hold a row for its menu.
+- On a phone one terminal fills the screen, a split's too, with no tabs. Its bar has esc, tab, ctrl (it waits for the next key), the arrows and the keyboard. Opening a terminal no longer brings the keyboard: a tap does, and never on an ended one.
+- On a phone hold the output to select a word, draw on to select more, then **Copy**; pinch to size the words, kept on that phone.
+- On a phone what you type shows letter by letter: the keyboard's words went to the shell only once each was done, so ctrl with a letter, and vim, missed them.
+- On a phone an agent's command stands over the bar with **Run**, **Edit** and **Deny…**, and the prompt stays in sight above it.
 - A terminal running PowerShell 7.3 or later takes your commands: it printed a new prompt over and over and took none. Each command you type is a block with its output and status, as in the other shells.
 - A command you let an agent run no longer has its card over its output at the prompt while it runs; the card in the conversation shows that it runs, with its last lines.
 - With Terminal on more than one computer, the sidebar lists each computer's terminals under its name, with a **+** that opens a new terminal there. A computer that can't be reached keeps its terminals listed, dimmed. With one computer nothing changes.

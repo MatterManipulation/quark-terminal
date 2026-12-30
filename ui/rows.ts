@@ -1,6 +1,12 @@
 // How the sidebar orders and words terminals. Pure, for the window and its tests.
 
-import { agentLabel, type ProposalView, shortPath, type TerminalRow } from "../src/model.js";
+import {
+  agentLabel,
+  oneLine,
+  type ProposalView,
+  shortPath,
+  type TerminalRow,
+} from "../src/model.js";
 
 /** Whether a terminal's shell is gone. */
 export const isEnded = (row: TerminalRow) =>
@@ -31,6 +37,16 @@ export function subtitle(row: TerminalRow, home: string): string {
     default:
       return shortPath(row.cwd, home);
   }
+}
+
+/** A terminal's line under its name in the hand: what waits there for the
+ * person, else its folder and what runs in it. */
+export function lineOf(row: TerminalRow, waiting: readonly ProposalView[], home: string): string {
+  const first = waiting.find(({ state }) => state.state !== "running");
+  if (first) return `${agentLabel(first.agent)} wants to run ${oneLine(first.command)}`;
+  if (row.status.state === "failed") return row.status.problem.message;
+  const folder = shortPath(row.cwd, home);
+  return row.status.state === "running" ? `${folder} · ${oneLine(row.status.command)}` : folder;
 }
 
 /** The program a command line runs, as its tab and row name it: the last

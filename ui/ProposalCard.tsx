@@ -4,7 +4,7 @@
 // shell's prompt, and runs at the prompt and folder the card shows.
 
 import { useCall } from "@matter/sdk/window";
-import { Button, TextAreaField, TextField, useAsking } from "@matter/ui";
+import { Button, TextAreaField, TextField, useAsking, useInHand } from "@matter/ui";
 import { useEffect, useRef, useState } from "react";
 import { commandProblem, deceptive, reveal } from "../src/dispatch.js";
 import type { ProposalView } from "../src/model.js";
@@ -239,6 +239,7 @@ function StateLine(props: {
   inCall: CardProps["inCall"];
 }) {
   const { state, inCall } = props;
+  const inHand = useInHand();
   if (state.state === "running") return "Running";
   if (state.state === "waiting")
     return state.for ? (
@@ -250,7 +251,7 @@ function StateLine(props: {
     );
   if (state.notice === "line")
     return "Your prompt has something typed on it: clear the line, then run it.";
-  if (props.editing) return "Enter runs it, Escape goes back";
+  if (props.editing && !inHand) return "Enter runs it, Escape goes back";
   const folder = shortPath(state.folder, props.home);
   // One line beside the buttons: a long folder is cut at its start, where
   // it says least, and shown whole on hover.
@@ -265,10 +266,14 @@ function StateLine(props: {
   );
 }
 
-/** Denying, with a word for the agent if the person has one. */
+/** Denying, with a word for the agent if the person has one: in the hand the
+ * keyboard comes only for that word, and Deny is a press away. */
 function DenyForm({ reason, answer }: { reason: string; answer: Answer }) {
+  const inHand = useInHand();
   const field = useRef<HTMLInputElement>(null);
-  useEffect(() => field.current?.focus(), []);
+  useEffect(() => {
+    if (!inHand) field.current?.focus();
+  }, [inHand]);
   return (
     <form
       className="terminal-proposal-deny"
@@ -295,9 +300,17 @@ function DenyForm({ reason, answer }: { reason: string; answer: Answer }) {
       <Button type="submit" size="sm" variant="danger" disabled={answer.sending}>
         Deny
       </Button>
+      {inHand && <Back answer={answer} />}
     </form>
   );
 }
+
+/** The way back to the card where no key says Escape. */
+const Back = ({ answer }: { answer: Answer }) => (
+  <Button size="sm" onClick={answer.back}>
+    Cancel
+  </Button>
+);
 
 function Actions(props: {
   proposal: ProposalView;
@@ -308,15 +321,20 @@ function Actions(props: {
   const { proposal, answer, canRun } = props;
   const { mode } = answer;
   const command = mode.mode === "editing" ? mode.text : proposal.command;
+  const inHand = useInHand();
   return (
     <div className="terminal-proposal-actions">
-      <Button
-        size="sm"
-        variant="ghost"
-        onClick={() => answer.setMode({ mode: "denying", reason: "" })}
-      >
-        Deny…
-      </Button>
+      {inHand && mode.mode === "editing" ? (
+        <Back answer={answer} />
+      ) : (
+        <Button
+          size="sm"
+          variant="ghost"
+          onClick={() => answer.setMode({ mode: "denying", reason: "" })}
+        >
+          Deny…
+        </Button>
+      )}
       {mode.mode === "card" && (
         <Button
           size="sm"

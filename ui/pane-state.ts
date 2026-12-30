@@ -8,17 +8,36 @@ import {
   type MenuGroups,
   type RenameEntry,
   useActionMenu,
+  useInHand,
   useRename,
   useWindowInSight,
 } from "@matter/ui";
-import { type DragEvent, type RefObject, useEffect, useState } from "react";
+import {
+  type DragEvent,
+  type RefObject,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { paneOf } from "../src/ids.js";
 import type { BlockInfo, ProposalView, TerminalRow } from "../src/model.js";
 import { typedPaths } from "../src/quoting.js";
 import { commands, terminalsService } from "../src/service.js";
 import { shellKind } from "../src/shells.js";
 import { type Heard, type Shown, useCatchUp } from "./catch-up.js";
-import { useAway, useFit, useKeys, usePaste, useScreen, useVisible } from "./pane-hooks.js";
+import { useHandSize } from "./hand-size.js";
+import { type HeldAt, withCtrl } from "./pane-hand.js";
+import {
+  useAway,
+  useFingers,
+  useFit,
+  useKeys,
+  usePaste,
+  useScreen,
+  useVisible,
+} from "./pane-hooks.js";
 import { isEnded } from "./rows.js";
 import { useLookSettings } from "./settings.js";
 import { restyle, useLook } from "./xterm.js";
@@ -53,6 +72,25 @@ interface WindowActions {
   onClose(): void;
 }
 
+/** The bar's ctrl: pressed, it holds until the next key, and goes with it. */
+function useCtrl() {
+  const [on, setOn] = useState(false);
+  const holds = useRef(false);
+  const set = useCallback((next: boolean) => {
+    holds.current = next;
+    setOn(next);
+  }, []);
+  /** What was typed, with ctrl where it holds. What isn't one key (a paste,
+   * what the terminal itself reports) leaves it held. */
+  const take = (typed: string) => {
+    if (!holds.current || [...typed].length !== 1) return typed;
+    set(false);
+    return withCtrl(typed);
+  };
+  return { on, set, take };
+}
+export type Ctrl = ReturnType<typeof useCtrl>;
+
 /** The pane's screen and what feeds it: the person's keys out, its terminal's
  * steps in, its size, and what went wrong with any of them. */
 export function useDrawn(
@@ -61,7 +99,14 @@ export function useDrawn(
   onMark: (block: BlockInfo, mark: HTMLElement) => void,
 ) {
   const { row, focused } = props;
-  const settings = useLookSettings();
+  const inHand = useInHand();
+  const chosen = useLookSettings();
+  const words = useHandSize(inHand);
+  const fontSize = words.size ?? chosen.fontSize;
+  const settings = useMemo(() => ({ ...chosen, fontSize }), [chosen, fontSize]);
+  const ctrl = useCtrl();
+  // Where a finger's hold left words selected, for what is offered there.
+  const [held, setHeld] = useState<HeldAt>();
   const me = paneOf(props.view, row.id);
   const look = useLook(settings.fontFamily, host);
   // Whether its screen can be shown, as its last pull said.
@@ -81,17 +126,30 @@ export function useDrawn(
     onMark,
     // Keys meant for a screen the person can't see go nowhere.
     onTyped: (data) => {
-      if (!unavailable) send(data);
+      if (!unavailable) send(ctrl.take(data));
     },
   });
-  const { fed, feedProblem, readAgain } = useFed(row.id, me, screen, host, (said) => {
+  const { fed, seen, feedProblem, readAgain } = useFed(row.id, me, screen, host, (said) => {
     if (said.kind === "failed") return setReadProblem(said.problem);
     setReadProblem(undefined);
     setUnavailable(said.unavailable);
   });
   useAway(screen, away);
   const reading = readProblem ?? feedProblem;
-  const { fit, claim } = useFit(screen, host, { id: row.id, pane: me, focused });
+  // In the hand a terminal behind the list keeps the size it has elsewhere,
+  // and one shown brings no keyboard: the person's tap does.
+  const { fit, claim } = useFit(screen, host, {
+    id: row.id,
+    pane: me,
+    focused: focused && (seen || !inHand),
+    types: !inHand,
+  });
+  useFingers(screen, host, inHand, {
+    types: () => !isEnded(row) && !away && !unavailable,
+    held: setHeld,
+    size: () => fontSize,
+    resize: words.resize,
+  });
   // Its look follows the person's settings and appearance; text of another
   // size fits other rows and columns.
   useEffect(() => {
@@ -118,12 +176,15 @@ export function useDrawn(
     setProblem,
     send,
     claim,
+    ctrl,
+    held,
+    setHeld,
   };
 }
 export type Drawn = ReturnType<typeof useDrawn>;
 
-/** The terminal's feed, read while the person can see this pane (its window
- * in sight, the pane with a box on screen) and caught up with as it moves:
+/** The terminal's feed, read while the person can see this pane (`seen`: its
+ * window in sight, the pane with a box on screen) and caught up with as it moves:
  * whether this pane sizes the terminal, and why the feed failed, if it did. */
 export function useFed(
   id: string,
@@ -133,13 +194,14 @@ export function useFed(
   onHeard: (heard: Heard) => void,
 ) {
   const drawn = useVisible(host);
-  const inSight = useWindowInSight();
-  const read = useRead(terminalsService.feed, screen && drawn && inSight ? { id } : undefined);
+  const seen = useWindowInSight() && drawn;
+  const read = useRead(terminalsService.feed, screen && seen ? { id } : undefined);
   const pane = useCatchUp(id, screen, read.kind === "ready" ? read.value : undefined, onHeard);
   const feed = read.kind === "ready" ? read.value : read.kind === "idle" ? undefined : read.last;
   return {
     // No pane, or this one, sizes it; unread, it is nobody else's to say.
     fed: { owner: feed?.owner == null || feed.owner === me },
+    seen,
     feedProblem:
       read.kind === "failed"
         ? { message: read.problem.message, guidance: read.problem.guidance }
@@ -158,6 +220,7 @@ const FROM_ANOTHER_DEVICE: Shown = {
 export function useTools(props: PaneProps, drawn: Drawn, host: RefObject<HTMLDivElement | null>) {
   const { row, client } = props;
   const { screen, away, send, setProblem } = drawn;
+  const inHand = useInHand();
   const { run: clear } = useCall(terminalsService.clear);
   const naming = useCall(terminalsService.nameTerminal, { latest: true });
   // Generate name: the pane's Rename… is its dialog, so its field goes unused.
@@ -177,7 +240,10 @@ export function useTools(props: PaneProps, drawn: Drawn, host: RefObject<HTMLDiv
     () => setProblem(FROM_ANOTHER_DEVICE),
   );
   const ended = isEnded(row);
-  const focus = () => screen?.term.focus();
+  // In the hand the focus is the keyboard, which only the person brings.
+  const focus = () => {
+    if (!inHand) screen?.term.focus();
+  };
   const here = useHere();
   const drop = useDrop(!ended, away, (files) => {
     // A file on the person's device is no path on the terminal's computer.
@@ -198,18 +264,35 @@ export function useTools(props: PaneProps, drawn: Drawn, host: RefObject<HTMLDiv
   const copy = () => {
     if (screen?.term.hasSelection()) void navigator.clipboard.writeText(screen.term.getSelection());
   };
+  const selectAll = () => {
+    screen?.term.selectAll();
+    // In the hand, Copy comes with it, in the middle of what is selected.
+    const box = host.current?.getBoundingClientRect();
+    if (!inHand || !box) return;
+    const middle = box.top + box.height / 2;
+    drawn.setHeld({ x: box.left + box.width / 2, top: middle, bottom: middle });
+  };
+  const pastes = !ended && !away;
+  const onPaste = () => void paste.fromClipboard();
   const groups: MenuGroups = [
     [
-      { label: "Copy", onSelect: copy, disabled: !screen?.term.hasSelection() },
-      { label: "Paste", onSelect: () => void paste.fromClipboard(), disabled: ended || away },
-      { label: "Select all", onSelect: () => screen?.term.selectAll() },
+      // In the hand a hold on the output copies, and Find is the head's.
+      ...(inHand
+        ? []
+        : [{ label: "Copy", onSelect: copy, disabled: !screen?.term.hasSelection() }]),
+      { label: "Paste", onSelect: onPaste, disabled: !pastes },
+      { label: "Select all", onSelect: selectAll },
     ],
     [
-      {
-        label: "Find…",
-        keys: props.focused ? commands.find : undefined,
-        onSelect: () => setFinding(true),
-      },
+      ...(inHand
+        ? []
+        : [
+            {
+              label: "Find…",
+              keys: props.focused ? commands.find : undefined,
+              onSelect: () => setFinding(true),
+            },
+          ]),
       {
         label: "Clear",
         onSelect: () =>
@@ -218,7 +301,7 @@ export function useTools(props: PaneProps, drawn: Drawn, host: RefObject<HTMLDiv
           }),
       },
     ],
-    ...windowGroups(props.window, ended, props.focused, renaming.entries[1]),
+    ...windowGroups(props.window, { ended, inHand }, props.focused, renaming.entries[1]),
   ];
   return {
     menu,
@@ -228,6 +311,9 @@ export function useTools(props: PaneProps, drawn: Drawn, host: RefObject<HTMLDiv
     focus,
     drop,
     groups,
+    copy,
+    /** Pastes what the clipboard holds; none where nothing can be typed. */
+    onPaste: pastes ? onPaste : undefined,
     /** Why the agent couldn't name it. */
     namingProblem: renaming.problem,
   };
@@ -237,25 +323,29 @@ export type Tools = ReturnType<typeof useTools>;
 /** What Terminal's own window adds to a terminal's menu. */
 function windowGroups(
   window: WindowActions | undefined,
-  ended: boolean,
+  { ended, inHand }: { ended: boolean; inHand: boolean },
   focused: boolean,
   byAgent: RenameEntry,
 ): readonly (readonly MenuAction[])[] {
   if (!window) return [];
   return [
     [{ label: "Rename terminal…", onSelect: window.onRename }, byAgent],
-    [
-      {
-        label: "Split right",
-        keys: focused ? commands.splitRight : undefined,
-        onSelect: () => window.onSplit("right"),
-      },
-      {
-        label: "Split down",
-        keys: focused ? commands.splitDown : undefined,
-        onSelect: () => window.onSplit("down"),
-      },
-    ],
+    ...(inHand
+      ? []
+      : [
+          [
+            {
+              label: "Split right",
+              keys: focused ? commands.splitRight : undefined,
+              onSelect: () => window.onSplit("right"),
+            },
+            {
+              label: "Split down",
+              keys: focused ? commands.splitDown : undefined,
+              onSelect: () => window.onSplit("down"),
+            },
+          ],
+        ]),
     [
       {
         label: ended ? "Remove from list" : "Close terminal",

@@ -9,6 +9,7 @@ import {
   ProblemNotice,
   SidebarLayout,
   TextField,
+  useInHand,
   WindowActions,
 } from "@matter/ui";
 import { useMemo, useState } from "react";
@@ -38,8 +39,9 @@ interface Actions {
 
 export function TerminalsPlace({ params, client }: PlaceProps<typeof views, "terminals">) {
   const view = useLive(terminalsService.view);
-  const at = useFocus(view, params);
-  const opening = useCreate(at, params, view.terminals.length);
+  const inHand = useInHand();
+  const at = useFocus(view, params, inHand);
+  const opening = useCreate(at, params, view.terminals.length, inHand);
   const closing = useClose(view, at);
   const rows = useRows(client);
   const { on, naming, named, findRequest } = useActions(view, rows, opening, closing);
@@ -62,12 +64,13 @@ export function TerminalsPlace({ params, client }: PlaceProps<typeof views, "ter
       }}
       onClearEnded={rows.clearEnded}
       onRename={rows.rename}
-      onCreate={() => void opening.create()}
+      onCreate={() => opening.create()}
+      problem={problem}
     />
   );
   return (
     <SidebarLayout sidebar={sidebar} width={220}>
-      <NewActions create={opening.create} splits={at.focused !== undefined} />
+      {!inHand && <NewActions create={opening.create} splits={at.focused !== undefined} />}
       <Stage {...{ view, shownIn, client, at, findRequest, problem, on }} />
       {closing.asks && (
         <ConfirmClose row={closing.asks} onConfirm={closing.close} onCancel={closing.cancel} />
@@ -143,12 +146,23 @@ interface StageProps {
   on: Actions;
 }
 
-/** The tabs, and the terminals of the one in front. */
+/** The tabs, and the terminals of the one in front; in the hand the one the
+ * person picked, whatever it shares a tab with at the desk. */
 function Stage(props: StageProps) {
+  const inHand = useInHand();
   const { view, at, on } = props;
   const { tabs } = view;
   const { focused, tabbed } = at;
   const tab = tabs[tabbed.active];
+  if (inHand)
+    return (
+      <div className="terminal-main">
+        <ProblemNotice className="terminal-place-problem" problem={props.problem} />
+        <div className="terminal-stage">
+          {focused && <PaneOf key={focused} id={focused} {...props} />}
+        </div>
+      </div>
+    );
   return (
     <div className="terminal-main">
       {tabs.length > 1 && (

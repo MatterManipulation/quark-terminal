@@ -17,7 +17,7 @@ type Params = { new?: true; terminal?: string };
 
 /** Which terminal the window is at: the one its place names, else the first
  * of the first tab; and the way to another, on the window's own computer. */
-export function useFocus(view: TerminalsView, params: Params) {
+export function useFocus(view: TerminalsView, params: Params, inHand = false) {
   const navigate = useNavigate<typeof views>();
   const { terminals: rows, tabs } = view;
   const known = rows.some((row) => row.id === params.terminal);
@@ -26,7 +26,7 @@ export function useFocus(view: TerminalsView, params: Params) {
   const focus = (id: string) => {
     if (id !== params.terminal) go(id);
   };
-  const tabbed = useTabs(tabs, focused, go);
+  const tabbed = useTabs(tabs, focused, go, inHand);
   useWindowName(rows.find((row) => row.id === focused)?.name ?? "Terminal");
   return { focused, go, focus, tabbed };
 }
@@ -34,7 +34,7 @@ export type Focus = ReturnType<typeof useFocus>;
 
 /** New terminals, beside the one in front: in a tab of their own or split
  * from it, as the window's commands ask, and one as the window arrives. */
-export function useCreate(at: Focus, params: Params, terminals: number) {
+export function useCreate(at: Focus, params: Params, terminals: number, inHand = false) {
   const creating = useCall(terminalsService.create);
   const create = async (split?: "right" | "down", from = at.focused) => {
     const made = await creating.run({
@@ -42,10 +42,11 @@ export function useCreate(at: Focus, params: Params, terminals: number) {
       ...(split && from ? { split } : {}),
     });
     if (made.ok) at.go(made.value.id);
+    return made.ok;
   };
   useCommand(commands.splitRight, () => void create("right"));
   useCommand(commands.splitDown, () => void create("down"));
-  useArrival(params, terminals, at.go, () => void create());
+  useArrival(params, terminals, at.go, () => void create(), inHand);
   return { create, problem: creating.problem };
 }
 
@@ -98,13 +99,15 @@ function useTabs(
   tabs: readonly Layout[],
   focused: string | undefined,
   go: (terminal: string | undefined) => void,
+  inHand: boolean,
 ) {
   const arranging = useCall(terminalsService.arrange);
   const arrange = useLane(arranging.run);
   const active = focused ? tabOf(tabs, focused) : -1;
 
-  // A terminal brought forward that no tab shows gets one.
-  const hidden = focused !== undefined && active < 0;
+  // A terminal brought forward that no tab shows gets one; in the hand there
+  // are no tabs, and the desk's stay as they are.
+  const hidden = !inHand && focused !== undefined && active < 0;
   const show = useEffectEvent(() => {
     if (focused) void arrange({ change: { kind: "show", terminal: focused } });
   });
@@ -136,19 +139,21 @@ function useTabs(
 
 /** Asked for a new terminal (`new`, as Matter's palette asks), or opened
  * with none at all: one, once. The window then shows it, its place without
- * `new`, so it never starts again. */
+ * `new`, so it never starts again. In the hand it opens at its list, which
+ * starts none unasked. */
 function useArrival(
   params: Params,
   terminals: number,
   go: (terminal: string | undefined) => void,
   create: () => void,
+  inHand: boolean,
 ): void {
   const arrived = useRef(false);
   const asked = params.new === true;
   const arrive = useEffectEvent(() => {
     if (arrived.current && !asked) return;
     arrived.current = true;
-    if (!startsOnArrival(params, terminals)) return;
+    if (!startsOnArrival(params, terminals) || (inHand && !asked)) return;
     if (asked) go(params.terminal);
     create();
   });

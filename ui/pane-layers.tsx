@@ -3,7 +3,7 @@
 // lines a paste is about to enter.
 
 import type { QuarkClient } from "@matter/sdk/window";
-import { ActionMenu, ConfirmModal } from "@matter/ui";
+import { ActionMenu, ConfirmModal, useInHand } from "@matter/ui";
 import { type RefObject, useRef } from "react";
 import type { BlockInfo, ProposalView } from "../src/model.js";
 import { type CommandAt, MarkTools } from "./MarkTools.js";
@@ -35,13 +35,17 @@ export function ProposalAt(props: {
   const card = useRef<HTMLDivElement>(null);
   const [first, ...rest] = props.proposals;
   const asking = first?.state.state === "running" ? undefined : first;
-  const top = useCardTop(props.screen, props.host, card, asking !== undefined, props.over);
+  const inHand = useInHand();
+  const top = useCardTop(props.screen, props.host, card, asking !== undefined, props.over, inHand);
   if (!asking) return null;
   return (
     <div
       ref={card}
       className="terminal-proposal-at"
-      style={{ top: top ?? 0, visibility: top === undefined ? "hidden" : "visible" }}
+      style={{
+        top: inHand ? undefined : (top ?? 0),
+        visibility: top === undefined ? "hidden" : "visible",
+      }}
     >
       <ProposalCard
         key={asking.id}
