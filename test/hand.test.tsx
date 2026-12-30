@@ -45,13 +45,32 @@ const viewOf = (over: Partial<TerminalsView>): TerminalsView => ({
   ...over,
 });
 
-// jsdom lays nothing out: every pane has its box, and it never changes.
-const still = class {
-  observe() {}
-  disconnect() {}
-};
-vi.stubGlobal("IntersectionObserver", still);
-vi.stubGlobal("ResizeObserver", still);
+// jsdom lays nothing out: every pane and row is in view until a test says not.
+const watched = new Map<Element, (inView: boolean) => void>();
+vi.stubGlobal(
+  "IntersectionObserver",
+  class {
+    private readonly own: Element[] = [];
+    constructor(private readonly tell: IntersectionObserverCallback) {}
+    observe(element: Element) {
+      this.own.push(element);
+      const say = (isIntersecting: boolean) =>
+        this.tell([{ isIntersecting } as IntersectionObserverEntry], this as never);
+      watched.set(element, say);
+      say(true);
+    }
+    disconnect() {
+      for (const element of this.own) watched.delete(element);
+    }
+  },
+);
+vi.stubGlobal(
+  "ResizeObserver",
+  class {
+    observe() {}
+    disconnect() {}
+  },
+);
 
 const device = navigator;
 
@@ -213,6 +232,28 @@ test("the small screens are read only while the list is in sight, and stay as th
   // The terminal's own page over the list.
   await act(async () => document.querySelector<HTMLElement>(".terminal-row-open")?.click());
   expect(followed()).toBe(0);
+});
+
+test("only the rows in view are read, and one scrolled away keeps its last rows and its box", async () => {
+  const { port } = await open(
+    viewOf({ terminals: [row("tapi00", "api"), row("tdocs0", "docs"), row("tweb00", "web")] }),
+  );
+  const followed = () =>
+    port.following(terminalsService.glimpse).map(({ input }) => (input as { id: string }).id);
+  const scroll = (name: string, inView: boolean) =>
+    act(async () => {
+      for (const [element, say] of watched) if (element.textContent?.startsWith(name)) say(inView);
+    });
+  await act(async () => port.set(terminalsService.glimpse, say("built"), { id: "tapi00" }));
+  await scroll("api", false);
+  // One never read yet keeps its room.
+  await scroll("web", false);
+  expect(followed()).toEqual(["tdocs0"]);
+  expect(screens()).toEqual([["built"], [], []]);
+  await scroll("api", true);
+  expect(followed().sort()).toEqual(["tapi00", "tdocs0"]);
+  await act(async () => port.set(terminalsService.glimpse, say("built", "$"), { id: "tapi00" }));
+  expect(screens()[0]).toEqual(["built", "$"]);
 });
 
 test("at the desk the list reads no screens", async () => {

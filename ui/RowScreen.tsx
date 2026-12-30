@@ -1,13 +1,22 @@
 // A running terminal's own screen in small, under its lines in a phone's list:
 // its last rows in its typeface and colours, as plain spans, read from its
-// computer only while the list is in sight.
+// computer only while the list is in sight and the row in view or near it.
 
 import { useRead } from "@matter/sdk/window";
 import { useWindowInSight } from "@matter/ui";
-import { createContext, type ReactNode, useContext, useEffect, useRef, useState } from "react";
+import {
+  createContext,
+  type ReactNode,
+  type RefObject,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import type { GlimpseRun } from "../src/model.js";
 import { terminalsService } from "../src/service.js";
 import { hex, runColors } from "./palette.js";
+import { useVisible } from "./pane-hooks.js";
 import { useLookSettings } from "./settings.js";
 import { loadSymbols, useLook } from "./xterm.js";
 
@@ -33,13 +42,22 @@ export function RowScreens(props: { symbols: string | undefined; children: React
 /** Private use, where the symbols font has its icons. */
 const ICONS = /[\ue000-\uf8ff]|[\u{f0000}-\u{fffff}]/u;
 
-/** The last rows of terminal `id`. Its room is kept until they are first read
- * and it is always three rows high, so the list moves for neither; one with
- * nothing on its screen has none. Out of sight, or its computer `away`, they
- * stay as last read. */
-export function RowScreen({ id, away }: { id: string; away: boolean }) {
+/** How far out of view a row is read: about a screen, so a scroll finds it drawn. */
+const NEAR = "100% 0px";
+
+/** The last rows of terminal `id`, whose row is `row`. Its room is kept until
+ * they are first read and it is always three rows high, so the list moves for
+ * neither; one with nothing on its screen has none. Out of sight, scrolled
+ * away, or its computer `away`, they stay as last read. */
+export function RowScreen(props: {
+  id: string;
+  away: boolean;
+  row: RefObject<HTMLElement | null>;
+}) {
+  const { id, away } = props;
   const drawn = useContext(LookContext);
-  const inSight = useWindowInSight();
+  const near = useVisible(props.row, NEAR);
+  const inSight = useWindowInSight() && near;
   const read = useRead(terminalsService.glimpse, inSight && !away ? { id } : undefined);
   const now = read.kind === "ready" ? read.value : read.kind === "idle" ? undefined : read.last;
   const [kept, keep] = useState(now);

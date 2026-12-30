@@ -225,7 +225,7 @@ const forPanes = ({ machine, terminals }: Running) =>
       const state = yield* State.memory(terminalsService.tail, yield* tailOf(terminal, run));
       return { state, work: tailing(terminal, run, (now) => state.set(now)) };
     }),
-    // Open while a phone's list shows the terminal's row.
+    // Open while a phone's list has the terminal's row in view, or near it.
     glimpse: Effect.fn(function* ({ id }) {
       const terminal = yield* terminals.need(id);
       const state = yield* State.memory(terminalsService.glimpse, glimpseOf(terminal));

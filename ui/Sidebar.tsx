@@ -432,7 +432,7 @@ function Row({
             {mark === "unseen" && (
               <span className="terminal-row-unseen" title="Finished while you were away" />
             )}
-            {inHand && !ended && <RowScreen id={row.id} away={away} />}
+            {inHand && !ended && <RowScreen id={row.id} away={away} row={opener} />}
           </button>
         )}
         {acts && !inHand && !renaming.editing && ended && (

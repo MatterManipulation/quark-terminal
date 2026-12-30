@@ -41,24 +41,32 @@ const watchVisibility = (changed: () => void) => {
   document.addEventListener("visibilitychange", changed);
   return () => document.removeEventListener("visibilitychange", changed);
 };
+/** The nearest thing around `element` that scrolls; the page when none does. */
+function scrollerOf(element: Element): Element | null {
+  const around = element.parentElement;
+  if (!around || /auto|scroll/.test(getComputedStyle(around).overflowY)) return around;
+  return scrollerOf(around);
+}
 /** Whether the person can see what `host` draws: Matter is on screen, and the
  * pane has a box there (a window minimized, or behind another's tab, stays
- * mounted and draws none). */
-export function useVisible(host: RefObject<HTMLElement | null>): boolean {
+ * mounted and draws none). With `margin`, as CSS writes one, whether it is in
+ * what scrolls it or that far past its edges, once the browser has said so. */
+export function useVisible(host: RefObject<HTMLElement | null>, margin?: string): boolean {
   const onScreen = useSyncExternalStore(
     watchVisibility,
     () => document.visibilityState === "visible",
   );
-  const [drawn, setDrawn] = useState(true);
+  const [drawn, setDrawn] = useState(margin === undefined);
   useEffect(() => {
     if (!host.current) return;
+    const near = margin && { root: scrollerOf(host.current), rootMargin: margin };
     const observer = new IntersectionObserver((seen) => {
       const last = seen[seen.length - 1];
       if (last) setDrawn(last.isIntersecting);
-    });
+    }, near || undefined);
     observer.observe(host.current);
     return () => observer.disconnect();
-  }, [host]);
+  }, [host, margin]);
   return onScreen && drawn;
 }
 
