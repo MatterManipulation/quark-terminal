@@ -245,11 +245,10 @@ function ConfirmClose(props: {
   onCancel(): void;
 }) {
   const { row } = props;
-  const running = closingAsks(row) ?? "";
   return (
     <ConfirmModal
       title={`Close ${row.name}?`}
-      body={`${running.charAt(0).toUpperCase()}${running.slice(1)} is still running and will stop.`}
+      body={`${closingAsks(row)} is still running and will stop.`}
       destructive
       confirmLabel="Close terminal"
       onConfirm={() => props.onConfirm(row)}

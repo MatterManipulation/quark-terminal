@@ -226,7 +226,7 @@ describe("the sidebar", () => {
     );
     expect(closingAsks(row("a", { status: { state: "ended", how: "Ended" } }))).toBeUndefined();
     // A shell without integration may be running anything.
-    expect(closingAsks(row("a", { status: { state: "open" } }))).toBe("its shell");
+    expect(closingAsks(row("a", { status: { state: "open" } }))).toBe("Its shell");
   });
 
   test("the proposals waiting under the one shown", () => {

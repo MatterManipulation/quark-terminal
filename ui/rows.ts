@@ -76,11 +76,11 @@ export function markOf(
   return undefined;
 }
 
-/** What the × asks before ending a terminal: the program it would stop, or
- * nothing when only its shell waits at the prompt. */
+/** What the × asks before ending a terminal: the program it would stop, as it
+ * was typed, or nothing when only its shell waits at the prompt. */
 export function closingAsks(row: TerminalRow): string | undefined {
   if (row.status.state === "running") return row.status.command;
-  if (row.status.state === "open") return "its shell";
+  if (row.status.state === "open") return "Its shell";
   return undefined;
 }
 
