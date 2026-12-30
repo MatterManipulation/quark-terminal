@@ -9,6 +9,8 @@ import { DRAG_PX } from "./pane-touch.js";
 
 /** A little under a browser's own long press. */
 export const HOLD_MS = 450;
+/** How often a line comes while a selection is drawn past the pane's edge. */
+export const EDGE_MS = 50;
 
 /** What ends a word, as a double-click at the desk ends it. */
 const ENDS_WORD = " ()[]{}',\"`";
@@ -83,7 +85,7 @@ export function wordAt(
 }
 
 /** Selects by a held finger: the word under it, then on to wherever it is
- * drawn. `held` hears where that is as the finger lifts, and again once a
+ * drawn, line by line past the pane's top or bottom edge. `held` hears where that is as the finger lifts, and again once a
  * selection was scrolled; a hold over nothing selects nothing and says where. */
 export function selectsByHold(
   element: HTMLElement,
@@ -91,6 +93,7 @@ export function selectsByHold(
   held: (at: HeldAt) => void,
 ): IDisposable {
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let edge: ReturnType<typeof setInterval> | undefined;
   let from: { x: number; y: number } | undefined;
   /** The word held first, kept whole as the selection grows either way. */
   let word: readonly [number, number] | undefined;
@@ -107,12 +110,20 @@ export function selectsByHold(
   const top = () => term.buffer.active.viewportY;
   const over = () => {
     clearTimeout(timer);
+    clearInterval(edge);
     at = undefined;
     word = undefined;
   };
   const mine = (event: Event) => {
     event.preventDefault();
     event.stopImmediatePropagation();
+  };
+  const drawnTo = (x: number, y: number) => {
+    const now = cellAt(element, term, x, y);
+    if (!word || !now) return;
+    const cell = now.y * term.cols + now.x;
+    from = { x, y };
+    select(term, Math.min(word[0], cell), Math.max(word[1], cell));
   };
   const heard = listening(element, {
     touchstart: (event: TouchEvent) => {
@@ -137,11 +148,16 @@ export function selectsByHold(
         return;
       }
       mine(event);
-      const now = cellAt(element, term, finger.clientX, finger.clientY);
-      if (!word || !now) return;
-      const cell = now.y * term.cols + now.x;
-      from = { x: finger.clientX, y: finger.clientY };
-      select(term, Math.min(word[0], cell), Math.max(word[1], cell));
+      const { clientX: x, clientY: y } = finger;
+      drawnTo(x, y);
+      clearInterval(edge);
+      const box = screenOf(element);
+      const past = !box || !word ? 0 : y < box.top ? -1 : y > box.bottom ? 1 : 0;
+      if (past === 0) return;
+      edge = setInterval(() => {
+        term.scrollLines(past);
+        drawnTo(x, y);
+      }, EDGE_MS);
     },
     touchend: (event: TouchEvent) => {
       const [lifted] = event.changedTouches;

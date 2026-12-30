@@ -1057,17 +1057,17 @@
   display: flex;
   flex: 1;
   min-width: 0;
-  overflow-x: auto;
-  scrollbar-width: none;
+  /* Out to the pill's own ends: eight keys of 34 px at 360. */
+  margin-inline: -4px;
 }
 .terminal-key {
+  position: relative;
   display: grid;
-  flex: none;
+  flex: 1;
   place-items: center;
-  /* So the first arrow past the room there is shows that there are more. */
-  width: 38px;
-  min-width: 38px;
-  height: var(--matter-target);
+  min-width: 0;
+  max-width: 48px;
+  height: calc(var(--matter-bar) - 2px);
   padding: 0;
   border: 0;
   border-radius: var(--matter-radius-pill);
@@ -1076,17 +1076,32 @@
   font: inherit;
   font-size: var(--matter-size-small);
   font-weight: 500;
+  isolation: isolate;
 }
 .terminal-key svg {
   width: 20px;
   height: 20px;
 }
-.terminal-key:active {
+.terminal-key:last-child {
+  margin-inline-start: auto;
+}
+/* A press shows as a round of its own, within the pill's ends. */
+.terminal-key::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+}
+.terminal-key:active::before {
   background: color-mix(in srgb, var(--matter-text) 10%, transparent);
 }
 .terminal-key[aria-pressed="true"] {
-  background: color-mix(in srgb, var(--matter-accent) 22%, transparent);
   color: var(--matter-text-strong);
+}
+.terminal-key[aria-pressed="true"]::before {
+  background: color-mix(in srgb, var(--matter-accent) 22%, transparent);
 }
 .terminal-key:focus-visible {
   outline: 2px solid var(--matter-accent);

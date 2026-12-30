@@ -123,7 +123,7 @@ function InHand(props: { row: TerminalRow; drawn: Drawn; tools: Tools; onRestart
     <>
       <WindowActions
         actions={[{ label: "Find", icon: "search", onSelect: () => tools.setFinding(true) }]}
-        more={tools.groups}
+        more={tools.handGroups}
       />
       {tools.finding ? null : isEnded(props.row) ? (
         <WindowDock

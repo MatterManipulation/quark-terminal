@@ -27,6 +27,7 @@ import { type ReactNode, useRef, useState } from "react";
 import type { ProposalView, TerminalRow, TerminalsView } from "../src/model.js";
 import { terminalsService } from "../src/service.js";
 import type { Shown } from "./catch-up.js";
+import { again, handActs } from "./hand-acts.js";
 import { Icon } from "./icons.js";
 import { isEnded, lineOf, markOf, ordered, programOf, subtitle } from "./rows.js";
 import type { views } from "./views.js";
@@ -462,21 +463,14 @@ function Row({
           label={`Options for ${row.name}`}
           name={row.name}
           detail={subtitle(row, home)}
-          groups={[
-            ...(inHand && ended ? [[{ label: "Start again", onSelect: acts.onRestart }]] : []),
-            [{ ...byHand, label: "Rename terminal…" }, byAgent],
-            ...(inHand
+          groups={
+            inHand
               ? [
-                  [
-                    {
-                      label: ended ? "Remove from list" : "Close terminal",
-                      danger: true,
-                      onSelect: acts.onClose,
-                    },
-                  ],
+                  ...(ended ? [again(acts.onRestart)] : []),
+                  ...handActs({ onRename: byHand.onSelect, byAgent, ended, onClose: acts.onClose }),
                 ]
-              : []),
-          ]}
+              : [[{ ...byHand, label: "Rename terminal…" }, byAgent]]
+          }
         />
       )}
     </>

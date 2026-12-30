@@ -61,17 +61,17 @@ export function HandKeys({ screen, ctrl }: { screen: PaneScreen | undefined; ctr
             <MatterIcon name={icon} />
           </Key>
         ))}
+        <Key
+          name="Keyboard"
+          pressed={typing}
+          onPress={() => {
+            if (typing) screen?.term.blur();
+            else if (screen) raise(screen.term);
+          }}
+        >
+          <Icon name="keyboard" size={20} />
+        </Key>
       </div>
-      <Key
-        name="Keyboard"
-        pressed={typing}
-        onPress={() => {
-          if (typing) screen?.term.blur();
-          else if (screen) raise(screen.term);
-        }}
-      >
-        <Icon name="keyboard" size={20} />
-      </Key>
     </WindowDock>
   );
 }

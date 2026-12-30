@@ -6,6 +6,7 @@
 import { Terminal } from "@xterm/xterm";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import {
+  EDGE_MS,
   type HeldAt,
   HOLD_MS,
   keysOf,
@@ -83,6 +84,28 @@ test("a finger held selects the word, drawn on selects on, and lifted says where
   // No click follows, which would bring the keyboard.
   expect(touch(element, "touchend", [5, 5]).defaultPrevented).toBe(true);
   expect(held).toHaveLength(1);
+});
+
+test("a selection drawn past the pane's edge goes on line by line until the finger is back or lifted", async () => {
+  const { term, element, selected } = await pane(
+    Array.from({ length: 10 }, (_, at) => `line-${at}`).join("\r\n"),
+  );
+  selectsByHold(element, term, () => {});
+  touch(element, "touchstart", [5, 5]);
+  vi.advanceTimersByTime(HOLD_MS);
+  // Four rows of ten lines: the pane shows lines 6 to 9.
+  expect(selected()).toEqual([0, 6, 6]);
+  touch(element, "touchmove", [5, -20]);
+  vi.advanceTimersByTime(EDGE_MS * 2);
+  expect(term.buffer.active.viewportY).toBe(4);
+  expect(selected()).toEqual([0, 4, 46]);
+  touch(element, "touchmove", [5, 5]);
+  vi.advanceTimersByTime(EDGE_MS * 2);
+  expect(term.buffer.active.viewportY).toBe(4);
+  touch(element, "touchmove", [5, -20]);
+  touch(element, "touchend", [5, -20]);
+  vi.advanceTimersByTime(EDGE_MS * 2);
+  expect(term.buffer.active.viewportY).toBe(4);
 });
 
 test("a finger that moves first, or is lifted sooner, selects nothing", async () => {

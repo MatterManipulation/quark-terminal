@@ -27,6 +27,7 @@ import { typedPaths } from "../src/quoting.js";
 import { commands, terminalsService } from "../src/service.js";
 import { shellKind } from "../src/shells.js";
 import { type Heard, type Shown, useCatchUp } from "./catch-up.js";
+import { handActs } from "./hand-acts.js";
 import { useHandSize } from "./hand-size.js";
 import { type HeldAt, withCtrl } from "./pane-hand.js";
 import {
@@ -274,34 +275,42 @@ export function useTools(props: PaneProps, drawn: Drawn, host: RefObject<HTMLDiv
   };
   const pastes = !ended && !away;
   const onPaste = () => void paste.fromClipboard();
+  const onClear = () =>
+    void clear({ id: row.id }).then((cleared) => {
+      if (!cleared.ok) setProblem(cleared.problem);
+    });
   const groups: MenuGroups = [
     [
-      // In the hand a hold on the output copies, and Find is the head's.
-      ...(inHand
-        ? []
-        : [{ label: "Copy", onSelect: copy, disabled: !screen?.term.hasSelection() }]),
+      { label: "Copy", onSelect: copy, disabled: !screen?.term.hasSelection() },
       { label: "Paste", onSelect: onPaste, disabled: !pastes },
       { label: "Select all", onSelect: selectAll },
     ],
     [
-      ...(inHand
-        ? []
-        : [
-            {
-              label: "Find…",
-              keys: props.focused ? commands.find : undefined,
-              onSelect: () => setFinding(true),
-            },
-          ]),
       {
-        label: "Clear",
-        onSelect: () =>
-          void clear({ id: row.id }).then((cleared) => {
-            if (!cleared.ok) setProblem(cleared.problem);
-          }),
+        label: "Find…",
+        keys: props.focused ? commands.find : undefined,
+        onSelect: () => setFinding(true),
       },
+      { label: "Clear", onSelect: onClear },
     ],
-    ...windowGroups(props.window, { ended, inHand }, props.focused, renaming.entries[1]),
+    ...windowGroups(props.window, ended, props.focused, renaming.entries[1]),
+  ];
+  // Its page's sheet in the hand, where a hold on the output copies and Find
+  // is the head's.
+  const handGroups: MenuGroups = [
+    [
+      { label: "Paste", icon: "read", onSelect: onPaste, disabled: !pastes },
+      { label: "Select all", icon: "focus", onSelect: selectAll },
+      { label: "Clear", icon: "minimize", onSelect: onClear },
+    ],
+    ...(props.window
+      ? handActs({
+          onRename: props.window.onRename,
+          byAgent: renaming.entries[1],
+          ended,
+          onClose: props.window.onClose,
+        })
+      : []),
   ];
   return {
     menu,
@@ -311,6 +320,7 @@ export function useTools(props: PaneProps, drawn: Drawn, host: RefObject<HTMLDiv
     focus,
     drop,
     groups,
+    handGroups,
     copy,
     /** Pastes what the clipboard holds; none where nothing can be typed. */
     onPaste: pastes ? onPaste : undefined,
@@ -323,29 +333,25 @@ export type Tools = ReturnType<typeof useTools>;
 /** What Terminal's own window adds to a terminal's menu. */
 function windowGroups(
   window: WindowActions | undefined,
-  { ended, inHand }: { ended: boolean; inHand: boolean },
+  ended: boolean,
   focused: boolean,
   byAgent: RenameEntry,
 ): readonly (readonly MenuAction[])[] {
   if (!window) return [];
   return [
     [{ label: "Rename terminal…", onSelect: window.onRename }, byAgent],
-    ...(inHand
-      ? []
-      : [
-          [
-            {
-              label: "Split right",
-              keys: focused ? commands.splitRight : undefined,
-              onSelect: () => window.onSplit("right"),
-            },
-            {
-              label: "Split down",
-              keys: focused ? commands.splitDown : undefined,
-              onSelect: () => window.onSplit("down"),
-            },
-          ],
-        ]),
+    [
+      {
+        label: "Split right",
+        keys: focused ? commands.splitRight : undefined,
+        onSelect: () => window.onSplit("right"),
+      },
+      {
+        label: "Split down",
+        keys: focused ? commands.splitDown : undefined,
+        onSelect: () => window.onSplit("down"),
+      },
+    ],
     [
       {
         label: ended ? "Remove from list" : "Close terminal",
