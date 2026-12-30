@@ -462,8 +462,8 @@ export function usePaste(
     return () => element.removeEventListener("paste", pasted, true);
   }, [screen, host]);
   return {
-    /** Pastes `text`, once the person says so where its lines are asked about. */
-    put,
+    /** Pastes `text` once the person says so, whatever runs there. */
+    ask: setAsking,
     /** The lines waiting for the person's yes. */
     asking,
     answer: (paste: boolean) => {

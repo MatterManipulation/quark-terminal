@@ -246,26 +246,34 @@ export function sizesByPinch(
 const BACKSPACE = "\x7f";
 const MODIFIERS = ["Shift", "Control", "Alt", "Meta", "AltGraph", "CapsLock"];
 
+const ENTER = /^insert(LineBreak|Paragraph)$/;
+
 /** Whether a key pressed writes in the field, by itself or through a keyboard
- * that composes (229), rather than being one a terminal has keys for. */
-const writes = (event: KeyboardEvent) =>
+ * that composes (229), rather than being one a terminal has keys for. So does
+ * Backspace, while the field has a letter before the caret to take back. */
+const writes = (event: KeyboardEvent, field: HTMLTextAreaElement) =>
   event.isComposing ||
   event.keyCode === 229 ||
-  (event.key.length === 1 && !event.ctrlKey && !event.altKey && !event.metaKey);
-
-/** More than one line, or a line with its Enter: Enter alone is a key. */
-const hasLines = (text: string) => text.length > 1 && /[\r\n]/.test(text);
+  ((event.key.length === 1 || (event.key === "Backspace" && field.selectionEnd > 0)) &&
+    !event.ctrlKey &&
+    !event.altKey &&
+    !event.metaKey);
 
 /** Sends what is written in the terminal's field as it is written there, a
  * letter at a time and its corrections too: a phone's keyboard composes words,
  * which xterm.js sends whole at their end. All text comes this one way; the
- * keys that write none are xterm.js's. The field keeps its text: a keyboard
- * asked to take back a letter that is gone from it is heard by nobody. */
+ * keys that write none are xterm.js's.
+ *
+ * The field holds the letters the shell's line has from it, or nothing: a
+ * keyboard corrects, joins and takes back what it finds there. What changes in
+ * it is told as letters and backspaces; whatever else the shell gets (Enter, a
+ * control key, lines, a key of xterm.js's) empties it. Emptied by another (the
+ * bar, a paste, the focus gone), it starts anew and nothing is taken back. */
 export function typesAsWritten(
   element: HTMLElement,
   term: Terminal,
   to: {
-    /** Several lines, which go as a paste does. */
+    /** Text with a line's end in it, which only the person's Enter may run. */
     paste(text: string): void;
     /** What is typed, with ctrl where the bar's holds; nothing for a key of xterm.js's. */
     ctrl(typed: string): string;
@@ -273,53 +281,69 @@ export function typesAsWritten(
 ): IDisposable {
   /** The field as the shell has heard it. */
   let was = "";
-  /** Lines still being composed: they go once, when that ends, and whole, in
-   * place of what of them was sent. */
+  /** The field holds lines still being composed, which go once that ends. */
   let waits = false;
+  /** All the text the change under way brings, and whether it is Enter. */
+  let brought = "";
+  let enter = false;
   const kept = (event: Event) => event.stopPropagation();
-  const textIn = (event: Event) => (event.target as HTMLTextAreaElement).value;
-  const tell = (value: string, composing: boolean) => {
-    const [before, now] = [[...was], [...value]];
+  const fieldOf = (event: Event) => event.target as HTMLTextAreaElement;
+  const anew = (field: HTMLTextAreaElement) => {
+    field.value = "";
+    was = "";
+    waits = false;
+    enter = false;
+  };
+  const tell = (field: HTMLTextAreaElement, composing: boolean) => {
+    if (enter) {
+      anew(field);
+      return term.input(to.ctrl("\r"));
+    }
+    const [before, now] = [[...was], [...field.value]];
     const changed = before.findIndex((letter, at) => letter !== now[at]);
     const same = changed < 0 ? before.length : changed;
-    const came = now.slice(same).join("");
-    waits = composing && hasLines(came);
+    const lines = now.includes("\n", same);
+    waits = lines && composing;
     if (waits) return;
-    was = value;
-    if (same < before.length) term.input(BACKSPACE.repeat(before.length - same));
-    if (hasLines(came)) to.paste(came);
-    else if (came) term.input(to.ctrl(came === "\n" ? "\r" : came));
+    // Lines go whole, in place of what of them was sent.
+    const whole = lines && field.value.endsWith(brought);
+    const from = whole ? Math.min(same, now.length - [...brought].length) : same;
+    const came = now.slice(from).join("");
+    was = field.value;
+    if (from < before.length) term.input(BACKSPACE.repeat(before.length - from));
+    if (lines) {
+      anew(field);
+      return to.paste(came);
+    }
+    if (!came) return;
+    const keys = to.ctrl(came);
+    if (keys !== came) anew(field);
+    term.input(keys);
   };
   return listening(element, {
     keydown: (event: KeyboardEvent) => {
-      if (writes(event)) event.stopPropagation();
-      else if (!MODIFIERS.includes(event.key)) to.ctrl("");
+      if (writes(event, fieldOf(event))) return event.stopPropagation();
+      if (MODIFIERS.includes(event.key)) return;
+      anew(fieldOf(event));
+      to.ctrl("");
     },
     keypress: kept,
-    compositionstart: (event: Event) => {
-      event.stopPropagation();
-      waits = false;
-    },
+    compositionstart: kept,
     compositionupdate: kept,
     compositionend: (event: CompositionEvent) => {
       event.stopPropagation();
-      if (!waits) return;
-      waits = false;
-      const sent = [...was.slice(textIn(event).length - event.data.length)];
-      if (sent.length > 0) term.input(BACKSPACE.repeat(sent.length));
-      to.paste(event.data);
+      // Given up, it left nothing there; an `input` may come yet, or none.
+      if (event.data && fieldOf(event).value) tell(fieldOf(event), false);
     },
-    // All that comes, once; the `input`s after it are one for each line.
     beforeinput: (event: InputEvent) => {
-      if (!event.isComposing) waits = false;
-      if (!waits) was = textIn(event);
-      if (!event.cancelable || !hasLines(event.data ?? "")) return;
-      event.preventDefault();
-      to.paste(event.data ?? "");
+      const { value } = fieldOf(event);
+      if (!waits || !value) was = value;
+      brought = event.data ?? "";
+      enter = ENTER.test(event.inputType) || (brought === "\n" && !event.isComposing);
     },
     input: (event: InputEvent) => {
       event.stopPropagation();
-      tell(textIn(event), event.isComposing);
+      tell(fieldOf(event), event.isComposing);
     },
   });
 }

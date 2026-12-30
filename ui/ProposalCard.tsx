@@ -198,13 +198,15 @@ function Who({ agent }: { agent: ProposalView["agent"] }) {
   );
 }
 
-/** The command being edited, the caret at its end as it opens. */
+/** The command being edited, the caret at its end as it opens. In the hand
+ * Enter writes a line: a phone's keyboard has no Shift+Enter. */
 function Editor(props: {
   text: string;
   onChange(text: string): void;
   onBack(): void;
   onEnter(): void;
 }) {
+  const inHand = useInHand();
   const field = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
     field.current?.focus();
@@ -222,7 +224,9 @@ function Editor(props: {
         if (event.key === "Escape") {
           event.preventDefault();
           props.onBack();
-        } else if (event.key === "Enter" && !event.shiftKey) {
+        } else if (event.key === "Enter" && !event.shiftKey && !inHand) {
+          // An input method's Enter takes its word; Safari says so by the code alone.
+          if (event.nativeEvent.isComposing || event.keyCode === 229) return;
           event.preventDefault();
           props.onEnter();
         }

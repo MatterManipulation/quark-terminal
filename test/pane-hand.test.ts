@@ -4,7 +4,7 @@
 // words, and what a phone's keyboard writes is sent as it is written.
 
 import { Terminal } from "@xterm/xterm";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import {
   EDGE_MS,
   type HeldAt,
@@ -157,10 +157,12 @@ test("two fingers size the words by how far they go apart, and scroll nothing", 
   expect(touch(element, "touchmove", [0, 50]).defaultPrevented).toBe(false);
 });
 
-/** A terminal's field under a phone's keyboard, its events as Chromium sends
- * them: `beforeinput` with all that comes, then an `input` for each line and
- * each line's end, the whole already in the field. */
-function phone(ctrl = (typed: string) => typed) {
+type Engine = "Chromium" | "WebKit";
+/** A terminal's field under a phone's keyboard, its events in an engine's own
+ * order. Chromium: an `input` for each line and each line's end, the whole
+ * already in the field, then a composition's end. WebKit: that end first, then
+ * one `input`. */
+function phone(engine: Engine, ctrl = (typed: string) => typed, asks = true) {
   const element = document.createElement("div");
   const field = element.appendChild(document.createElement("textarea"));
   const sent: string[] = [];
@@ -169,32 +171,46 @@ function phone(ctrl = (typed: string) => typed) {
   for (const type of ["keydown", "keypress", "compositionstart", "compositionend", "input"])
     field.addEventListener(type, xterm);
   typesAsWritten(element, { input: (keys: string) => sent.push(keys) } as never, {
-    // As xterm.js pastes: it empties its field.
+    // Asked about, the lines leave the field alone; xterm.js empties it as it pastes.
     paste: (text) => {
       pasted.push(text);
-      field.value = "";
+      if (!asks) field.value = "";
     },
     ctrl,
   });
   let composed: string | undefined;
   const tell = (event: Event) => field.dispatchEvent(event);
-  const change = (inputType: string, data: string | null, value: string) => {
-    const isComposing = composed !== undefined;
-    const said = { inputType, isComposing, bubbles: true };
-    if (!tell(new InputEvent("beforeinput", { ...said, data, cancelable: !isComposing }))) return;
+  const end = (data: string) => {
+    composed = undefined;
+    tell(new CompositionEvent("compositionend", { data, bubbles: true }));
+  };
+  const change = (
+    inputType: string,
+    data: string | null,
+    value: string,
+    { cancelable = composed === undefined, ends = false } = {},
+  ) => {
+    const said = { inputType, isComposing: composed !== undefined, bubbles: true };
+    if (!tell(new InputEvent("beforeinput", { ...said, data, cancelable }))) return;
     field.value = value;
+    if (engine === "WebKit") {
+      if (ends) end(data ?? "");
+      tell(new InputEvent("input", { ...said, isComposing: composed !== undefined, data }));
+      return;
+    }
     for (const line of data?.split(/(\n)/).filter(Boolean) ?? [null])
       tell(new InputEvent("input", { ...said, data: line === "\n" ? null : line }));
+    if (ends) end(data ?? "");
   };
   const key = (name: string, keyCode: number) =>
     tell(new KeyboardEvent("keydown", { key: name, keyCode, bubbles: true, cancelable: true }));
-  const compose = (text: string) => {
+  const compose = (text: string, ends = false) => {
     if (composed === undefined) tell(new CompositionEvent("compositionstart", { bubbles: true }));
     const before = field.value.slice(0, field.value.length - (composed ?? "").length);
-    composed ??= "";
-    change("insertCompositionText", text, before + text);
     composed = text;
+    change("insertCompositionText", text, before + text, { ends });
   };
+  const erase = () => change("deleteContentBackward", null, field.value.slice(0, -1));
   return {
     field,
     sent,
@@ -202,96 +218,182 @@ function phone(ctrl = (typed: string) => typed) {
     xterm,
     key,
     compose,
+    change,
     /** Puts text in at once: in place of what is composed, if anything is. */
     commit: (text: string) => {
       if (composed === undefined) return change("insertText", text, field.value + text);
-      compose(text);
-      composed = undefined;
-      tell(new CompositionEvent("compositionend", { data: text, bubbles: true }));
+      compose(text, true);
     },
-    /** The field emptied by another: a composition ends with it, and says nothing. */
-    empty: () => {
+    /** The field emptied by another, as the bar does: a composition is given up
+     * with it, and says so or doesn't. */
+    empty: (says: boolean) => {
+      const given = composed ?? "";
       field.value = "";
       composed = undefined;
+      if (says) end(given);
     },
-    erase: () => change("deleteContentBackward", null, field.value.slice(0, -1)),
+    erase,
+    /** Backspace as a key of its own, which writes only where xterm.js leaves it. */
+    backspace: () => {
+      const heard = xterm.mock.calls.length;
+      key("Backspace", 8);
+      if (xterm.mock.calls.length > heard) sent.push("\x7f");
+      else erase();
+    },
   };
 }
 
-test("what a phone's keyboard writes is sent letter by letter, its corrections as backspaces", () => {
-  const { compose, commit, erase, key, sent, xterm } = phone();
-  key("Unidentified", 229);
-  for (const text of ["t", "te", "teh"]) compose(text);
-  commit("the ");
-  expect(sent).toEqual(["t", "e", "h", "\x7f\x7f", "he "]);
-  erase();
-  expect(sent.at(-1)).toBe("\x7f");
-  expect(xterm).not.toHaveBeenCalled();
-});
-
-test("a real keyboard's letters come the same way, once, and its other keys are xterm.js's", () => {
-  const { key, field, commit, sent, xterm } = phone();
-  key("G", 71);
-  field.dispatchEvent(new KeyboardEvent("keypress", { key: "G", bubbles: true }));
-  commit("G");
-  expect(sent).toEqual(["G"]);
-  expect(xterm).not.toHaveBeenCalled();
-  key("ArrowUp", 38);
-  expect(xterm).toHaveBeenCalledTimes(1);
-  // A word the keyboard puts in with no key of its own, after one that had.
-  commit("apple");
-  expect(sent).toEqual(["G", "apple"]);
-});
-
-test("several lines put in at once are pasted, once, however the keyboard puts them in", () => {
-  const lines = "echo a\necho b\n";
-  const whole = phone();
-  whole.commit(lines);
-  expect([whole.sent, whole.pasted]).toEqual([[], [lines]]);
-  // Of a composition, which can't be refused, and which then ends as it was.
-  const composing = phone();
-  composing.compose("ec");
-  composing.compose(lines);
-  expect(composing.pasted).toEqual([]);
-  composing.commit(lines);
-  expect([composing.sent, composing.pasted]).toEqual([["ec", "\x7f\x7f"], [lines]]);
-  composing.commit("ls");
-  expect(composing.sent).toEqual(["ec", "\x7f\x7f", "ls"]);
-  // A bar's key pressed meanwhile empties the field: nothing is taken back for it.
-  const left = phone();
-  left.compose("ls");
-  left.compose("ls\ncd");
-  left.empty();
-  left.commit(".");
-  expect([left.sent, left.pasted]).toEqual([["ls", "."], []]);
-  // Enter alone is a key.
-  const enter = phone();
-  enter.commit("\n");
-  expect([enter.sent, enter.pasted]).toEqual([["\r"], []]);
-});
-
-test("one emoji changed to another is one backspace and the whole of the other", () => {
-  const { compose, commit, sent } = phone();
-  compose("a😀");
-  commit("a😂");
-  expect(sent).toEqual(["a😀", "\x7f", "😂"]);
-});
-
-test("ctrl is asked of what is typed, a key of xterm.js's too, and of nothing taken back or pasted", () => {
-  const asked: string[] = [];
-  const { compose, commit, erase, key } = phone((typed) => {
-    asked.push(typed);
-    return typed;
+describe.each<Engine>(["Chromium", "WebKit"])("a phone's keyboard in %s", (engine) => {
+  test("what it writes is sent letter by letter, its corrections as backspaces", () => {
+    const { compose, commit, erase, key, sent, xterm } = phone(engine);
+    key("Unidentified", 229);
+    for (const text of ["t", "te", "teh"]) compose(text);
+    commit("the ");
+    expect(sent).toEqual(["t", "e", "h", "\x7f\x7f", "he "]);
+    erase();
+    expect(sent.at(-1)).toBe("\x7f");
+    expect(xterm).not.toHaveBeenCalled();
   });
-  compose("ab");
-  compose("a");
-  commit("a");
-  erase();
-  commit("one\ntwo");
-  key("Shift", 16);
-  expect(asked).toEqual(["ab"]);
-  key("Enter", 13);
-  expect(asked).toEqual(["ab", ""]);
+
+  test("a real keyboard's letters come the same way, once, and its other keys are xterm.js's", () => {
+    const { key, field, commit, sent, xterm } = phone(engine);
+    key("G", 71);
+    field.dispatchEvent(new KeyboardEvent("keypress", { key: "G", bubbles: true }));
+    commit("G");
+    expect(sent).toEqual(["G"]);
+    expect(xterm).not.toHaveBeenCalled();
+    // A word the keyboard puts in with no key of its own, after one that had.
+    commit("apple");
+    expect(sent).toEqual(["G", "apple"]);
+    // The line may change under what was written: the field starts anew.
+    key("ArrowUp", 38);
+    expect([xterm.mock.calls.length, field.value]).toEqual([1, ""]);
+  });
+
+  test("several lines put in at once are pasted, once, however the keyboard puts them in", () => {
+    const lines = "echo a\necho b\n";
+    const whole = phone(engine);
+    whole.commit(lines);
+    expect([whole.sent, whole.pasted, whole.field.value]).toEqual([[], [lines], ""]);
+    // Of a composition, which can't be refused, and which then ends as it was.
+    const composing = phone(engine);
+    composing.compose("ec");
+    composing.compose(lines);
+    expect(composing.pasted).toEqual([]);
+    composing.commit(lines);
+    expect([composing.sent, composing.pasted]).toEqual([["ec", "\x7f\x7f"], [lines]]);
+    composing.commit("ls");
+    expect(composing.sent).toEqual(["ec", "\x7f\x7f", "ls"]);
+    // Composed as one line and confirmed as several.
+    const confirmed = phone(engine);
+    confirmed.compose("ec");
+    confirmed.commit(lines);
+    expect([confirmed.sent, confirmed.pasted]).toEqual([["ec", "\x7f\x7f"], [lines]]);
+  });
+
+  test("lines that can't be refused, or that the browser doesn't name, are pasted once and never taken back", () => {
+    for (const [data, asks] of [
+      ["a\nb", true],
+      ["a\nb", false],
+      [null, true],
+      [null, false],
+    ] as const) {
+      const { change, sent, pasted } = phone(engine, undefined, asks);
+      change("insertReplacementText", data, "a\nb", { cancelable: false });
+      expect([sent, pasted]).toEqual([[], ["a\nb"]]);
+    }
+  });
+
+  test.each([true, false])(
+    "lines given up while composed are never pasted (its end said: %s)",
+    (says) => {
+      const { compose, commit, empty, sent, pasted } = phone(engine);
+      compose("ls");
+      compose("ls\ncd");
+      // A bar's key pressed meanwhile empties the field: nothing is taken back for it.
+      empty(says);
+      commit(".");
+      expect([sent, pasted]).toEqual([["ls", "."], []]);
+    },
+  );
+
+  test("Enter alone is a key; a line's end that comes with text never is", () => {
+    const enter = phone(engine);
+    enter.commit("ls");
+    enter.commit("\n");
+    enter.change("insertLineBreak", null, "\n");
+    expect([enter.sent, enter.pasted, enter.field.value]).toEqual([["ls", "\r", "\r"], [], ""]);
+    const line = phone(engine);
+    line.commit("ls\n");
+    expect([line.sent, line.pasted]).toEqual([[], ["ls\n"]]);
+    // The line's end is all that changed.
+    const composed = phone(engine);
+    composed.compose("ls");
+    composed.commit("ls\n");
+    expect([composed.sent, composed.pasted]).toEqual([["ls", "\x7f\x7f"], ["ls\n"]]);
+    const replaced = phone(engine);
+    replaced.commit("ls");
+    replaced.change("insertReplacementText", "ls\n", "ls\n");
+    expect([replaced.sent, replaced.pasted]).toEqual([["ls", "\x7f\x7f"], ["ls\n"]]);
+  });
+
+  test("a word after ctrl with a letter, or after Enter, takes nothing back and joins nothing", () => {
+    let held = true;
+    const { compose, commit, field, sent } = phone(engine, (typed) => {
+      const keys = held ? withCtrl(typed) : typed;
+      held = false;
+      return keys;
+    });
+    compose("e");
+    expect([sent, field.value]).toEqual([["\x05"], ""]);
+    commit("tmp");
+    commit("\n");
+    commit("ls");
+    expect(sent.join("")).toBe("\x05tmp\rls");
+  });
+
+  test("Backspace as a key leaves the field as the shell's line is, and is xterm.js's where it is empty", () => {
+    const { backspace, commit, change, field, sent, xterm } = phone(engine);
+    commit("teh");
+    backspace();
+    expect([sent, field.value]).toEqual([["teh", "\x7f"], "te"]);
+    // The keyboard puts a word in place of what is left.
+    change("insertReplacementText", "the", "the");
+    expect(sent.slice(2)).toEqual(["\x7f", "he"]);
+    for (const _ of "the") backspace();
+    expect(xterm).not.toHaveBeenCalled();
+    backspace();
+    expect([sent.slice(4), xterm.mock.calls.length]).toEqual([["\x7f", "\x7f", "\x7f", "\x7f"], 1]);
+    // The caret slid to the field's start: nothing there to take back, but on the line there is.
+    commit("ls");
+    field.setSelectionRange(0, 0);
+    backspace();
+    expect([sent.at(-1), xterm.mock.calls.length, field.value]).toEqual(["\x7f", 2, ""]);
+  });
+
+  test("one emoji changed to another is one backspace and the whole of the other", () => {
+    const { compose, commit, sent } = phone(engine);
+    compose("a😀");
+    commit("a😂");
+    expect(sent).toEqual(["a😀", "\x7f", "😂"]);
+  });
+
+  test("ctrl is asked of what is typed, a key of xterm.js's too, and of nothing taken back or pasted", () => {
+    const asked: string[] = [];
+    const { compose, commit, erase, key } = phone(engine, (typed) => {
+      asked.push(typed);
+      return typed;
+    });
+    compose("ab");
+    compose("a");
+    commit("a");
+    erase();
+    commit("one\ntwo");
+    key("Shift", 16);
+    expect(asked).toEqual(["ab"]);
+    key("Enter", 13);
+    expect(asked).toEqual(["ab", ""]);
+  });
 });
 
 test("ctrl turns a letter into its control key and leaves what has none", () => {

@@ -383,6 +383,20 @@ test("several lines from the keyboard at the prompt are asked about, and run onl
   expect(sent).toEqual(["echo a\recho b\r"]);
 });
 
+test.each(["prompt", "running"] as const)(
+  "one line the keyboard ends itself waits for a yes, its shell %s",
+  async (state) => {
+    const status = state === "prompt" ? { state } : { state, command: "ssh harbor", since: 0 };
+    await open(viewOf({ terminals: [row("tapi00", "api", { status })] }), { terminal: "tapi00" });
+    const sent = heard();
+    await typed("rm -rf build\n");
+    expect(sent).toEqual([]);
+    expect(document.body.textContent).toContain("Paste 1 line?");
+    await press("Cancel");
+    expect(sent).toEqual([]);
+  },
+);
+
 test("a copy the browser refuses says so and keeps the selection; one that works lets go of it", async () => {
   const { frame } = await open(viewOf({ terminals: [row("tapi00", "api")] }), {
     terminal: "tapi00",
@@ -456,7 +470,7 @@ test("an ended terminal has the way to start it again in the bar, and no keys", 
 });
 
 test("the card's edit and its denial each have a way back, and only a field pressed brings the keyboard", async () => {
-  await open(
+  const { of } = await open(
     viewOf({
       terminals: [row("tapi00", "api")],
       proposals: [
@@ -473,7 +487,11 @@ test("the card's edit and its denial each have a way back, and only a field pres
     { terminal: "tapi00" },
   );
   await press("Edit");
-  expect(document.querySelector("textarea")).not.toBeNull();
+  const field = document.querySelector(".terminal-proposal textarea");
+  // Enter is the field's own here, and writes a line: only Run edited runs it.
+  const enter = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true });
+  await act(async () => field?.dispatchEvent(enter));
+  expect([enter.defaultPrevented, of("approve")]).toEqual([false, []]);
   await press("Cancel");
   expect(document.querySelector(".terminal-proposal textarea")).toBeNull();
   await press("Deny…");

@@ -253,7 +253,7 @@ export function useTools(props: PaneProps, drawn: Drawn, host: RefObject<HTMLDiv
     () => row.status.state === "prompt",
     () => setProblem(FROM_ANOTHER_DEVICE),
   );
-  useWriting(screen, host, inHand, { paste: paste.put, ctrl: drawn.ctrl.take });
+  useWriting(screen, host, inHand, { paste: paste.ask, ctrl: drawn.ctrl.take });
   const ended = isEnded(row);
   // In the hand the focus is the keyboard, which only the person brings.
   const focus = () => {

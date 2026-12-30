@@ -253,6 +253,12 @@ test("asked, Edit turns the command into a field; Enter runs the edited text at 
   const field = document.querySelector("textarea") as HTMLTextAreaElement;
   typeInto(field, "npm test -- --watch=false");
   expect(byRole("button", "Run edited")).toBeDefined();
+  // An input method's Enter takes its word; Safari says so by the code alone.
+  for (const said of [{ isComposing: true }, { keyCode: 229 }])
+    await act(async () => {
+      field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, ...said }));
+    });
+  expect(terminal.asked).toEqual([]);
   await press(field, "Enter");
   expect(terminal.asked.map(({ member, input }) => ({ member, input }))).toEqual([
     {
