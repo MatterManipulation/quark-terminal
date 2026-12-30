@@ -171,9 +171,10 @@ function phone(engine: Engine, ctrl = (typed: string) => typed, asks = true) {
   for (const type of ["keydown", "keypress", "compositionstart", "compositionend", "input"])
     field.addEventListener(type, xterm);
   typesAsWritten(element, { input: (keys: string) => sent.push(keys) } as never, {
-    // Asked about, the lines leave the field alone; xterm.js empties it as it pastes.
-    paste: (text) => {
-      pasted.push(text);
+    // All that a yes sends. Asked about, the lines leave the field alone; xterm.js
+    // empties it as it pastes.
+    paste: (text, back) => {
+      pasted.push(back + text);
       if (!asks) field.value = "";
     },
     ctrl,
@@ -271,24 +272,36 @@ describe.each<Engine>(["Chromium", "WebKit"])("a phone's keyboard in %s", (engin
   });
 
   test("several lines put in at once are pasted, once, however the keyboard puts them in", () => {
+    // The line's end after the last is the person's Enter, never the keyboard's.
     const lines = "echo a\necho b\n";
+    const asked = "echo a\necho b";
     const whole = phone(engine);
     whole.commit(lines);
-    expect([whole.sent, whole.pasted, whole.field.value]).toEqual([[], [lines], ""]);
+    expect([whole.sent, whole.pasted, whole.field.value]).toEqual([[], [asked], ""]);
     // Of a composition, which can't be refused, and which then ends as it was.
     const composing = phone(engine);
     composing.compose("ec");
     composing.compose(lines);
     expect(composing.pasted).toEqual([]);
     composing.commit(lines);
-    expect([composing.sent, composing.pasted]).toEqual([["ec", "\x7f\x7f"], [lines]]);
+    // What was sent of them is taken back by the yes, not before it.
+    expect([composing.sent, composing.pasted]).toEqual([["ec"], [`\x7f\x7f${asked}`]]);
     composing.commit("ls");
-    expect(composing.sent).toEqual(["ec", "\x7f\x7f", "ls"]);
+    expect([composing.sent, composing.field.value]).toEqual([["ec", "ls"], "ls"]);
     // Composed as one line and confirmed as several.
     const confirmed = phone(engine);
     confirmed.compose("ec");
     confirmed.commit(lines);
-    expect([confirmed.sent, confirmed.pasted]).toEqual([["ec", "\x7f\x7f"], [lines]]);
+    expect([confirmed.sent, confirmed.pasted]).toEqual([["ec"], [`\x7f\x7f${asked}`]]);
+    // A word replaced by lines, after one that stays.
+    const replaced = phone(engine);
+    replaced.commit("sudo ls");
+    replaced.change("insertReplacementText", "ls\ncd\n", "sudo ls\ncd\n");
+    expect([replaced.sent, replaced.pasted, replaced.field.value]).toEqual([
+      ["sudo ls"],
+      ["\x7f\x7fls\ncd"],
+      "",
+    ]);
   });
 
   test("lines that can't be refused, or that the browser doesn't name, are pasted once and never taken back", () => {
@@ -317,24 +330,33 @@ describe.each<Engine>(["Chromium", "WebKit"])("a phone's keyboard in %s", (engin
     },
   );
 
-  test("Enter alone is a key; a line's end that comes with text never is", () => {
+  test("Enter alone is a key; a line's end that comes with text is left out", () => {
     const enter = phone(engine);
     enter.commit("ls");
     enter.commit("\n");
     enter.change("insertLineBreak", null, "\n");
     expect([enter.sent, enter.pasted, enter.field.value]).toEqual([["ls", "\r", "\r"], [], ""]);
-    const line = phone(engine);
-    line.commit("ls\n");
-    expect([line.sent, line.pasted]).toEqual([[], ["ls\n"]]);
-    // The line's end is all that changed.
-    const composed = phone(engine);
-    composed.compose("ls");
-    composed.commit("ls\n");
-    expect([composed.sent, composed.pasted]).toEqual([["ls", "\x7f\x7f"], ["ls\n"]]);
-    const replaced = phone(engine);
-    replaced.commit("ls");
-    replaced.change("insertReplacementText", "ls\n", "ls\n");
-    expect([replaced.sent, replaced.pasted]).toEqual([["ls", "\x7f\x7f"], ["ls\n"]]);
+    for (const ended of ["ls\n", "ls\n\n", "ls\n "]) {
+      const line = phone(engine);
+      line.commit(ended);
+      expect([line.sent, line.pasted, line.field.value]).toEqual([["ls"], [], "ls"]);
+      // The line's end is all that changed.
+      const composed = phone(engine);
+      composed.compose("ls");
+      composed.compose(ended);
+      composed.commit(ended);
+      expect([composed.sent, composed.pasted, composed.field.value]).toEqual([["ls"], [], "ls"]);
+      const replaced = phone(engine);
+      replaced.commit("ls");
+      replaced.change("insertReplacementText", ended, ended);
+      // The field is as the shell's line is: what comes next joins it.
+      replaced.commit(" -l");
+      expect([replaced.sent, replaced.pasted, replaced.field.value]).toEqual([
+        ["ls", " -l"],
+        [],
+        "ls -l",
+      ]);
+    }
   });
 
   test("a word after ctrl with a letter, or after Enter, takes nothing back and joins nothing", () => {

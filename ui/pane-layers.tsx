@@ -117,10 +117,9 @@ export function Floating(props: {
 /** Several lines about to go into the shell's prompt, shown first. */
 function PasteAsk({ text, onAnswer }: { text: string; onAnswer(paste: boolean): void }) {
   const lines = text.replace(/\s+$/, "");
-  const count = lines.split(/\r?\n/).length;
   return (
     <ConfirmModal
-      title={`Paste ${count} ${count === 1 ? "line" : "lines"}?`}
+      title={`Paste ${lines.split(/\r?\n/).length} lines?`}
       body={<pre className="terminal-paste-preview">{lines}</pre>}
       confirmLabel="Paste"
       onConfirm={() => onAnswer(true)}

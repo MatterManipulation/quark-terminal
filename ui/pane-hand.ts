@@ -247,6 +247,8 @@ const BACKSPACE = "\x7f";
 const MODIFIERS = ["Shift", "Control", "Alt", "Meta", "AltGraph", "CapsLock"];
 
 const ENTER = /^insert(LineBreak|Paragraph)$/;
+/** The line breaks text ends in, with the blanks among them. */
+const ENDS = /\n\s*$/;
 
 /** Whether a key pressed writes in the field, by itself or through a keyboard
  * that composes (229), rather than being one a terminal has keys for. So does
@@ -268,13 +270,15 @@ const writes = (event: KeyboardEvent, field: HTMLTextAreaElement) =>
  * keyboard corrects, joins and takes back what it finds there. What changes in
  * it is told as letters and backspaces; whatever else the shell gets (Enter, a
  * control key, lines, a key of xterm.js's) empties it. Emptied by another (the
- * bar, a paste, the focus gone), it starts anew and nothing is taken back. */
+ * bar, a paste, the focus gone), it starts anew and nothing is taken back.
+ * The line breaks a text ends in are left out: the Enter there is the person's. */
 export function typesAsWritten(
   element: HTMLElement,
   term: Terminal,
   to: {
-    /** Text with a line's end in it, which only the person's Enter may run. */
-    paste(text: string): void;
+    /** Several lines, for the person to say yes to; `back` takes back what of
+     * them the shell's line has, right before they go. */
+    paste(text: string, back: string): void;
     /** What is typed, with ctrl where the bar's holds; nothing for a key of xterm.js's. */
     ctrl(typed: string): string;
   },
@@ -299,6 +303,7 @@ export function typesAsWritten(
       anew(field);
       return term.input(to.ctrl("\r"));
     }
+    if (!composing && ENDS.test(field.value)) field.value = field.value.replace(ENDS, "");
     const [before, now] = [[...was], [...field.value]];
     const changed = before.findIndex((letter, at) => letter !== now[at]);
     const same = changed < 0 ? before.length : changed;
@@ -309,12 +314,13 @@ export function typesAsWritten(
     const whole = lines && field.value.endsWith(brought);
     const from = whole ? Math.min(same, now.length - [...brought].length) : same;
     const came = now.slice(from).join("");
-    was = field.value;
-    if (from < before.length) term.input(BACKSPACE.repeat(before.length - from));
+    const back = BACKSPACE.repeat(before.length - from);
     if (lines) {
       anew(field);
-      return to.paste(came);
+      return to.paste(came, back);
     }
+    was = field.value;
+    if (back) term.input(back);
     if (!came) return;
     const keys = to.ctrl(came);
     if (keys !== came) anew(field);
@@ -338,8 +344,8 @@ export function typesAsWritten(
     beforeinput: (event: InputEvent) => {
       const { value } = fieldOf(event);
       if (!waits || !value) was = value;
-      brought = event.data ?? "";
-      enter = ENTER.test(event.inputType) || (brought === "\n" && !event.isComposing);
+      brought = (event.data ?? "").replace(ENDS, "");
+      enter = ENTER.test(event.inputType) || (event.data === "\n" && !event.isComposing);
     },
     input: (event: InputEvent) => {
       event.stopPropagation();

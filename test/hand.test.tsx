@@ -331,15 +331,16 @@ test("the bar's keys reach the shell, arrows as its program asks, and ctrl waits
   expect(of("input")[0]?.[1]).toMatchObject({ id: "tapi00", data: "\x1b" });
 });
 
-/** Puts text into the terminal at once, as a phone's keyboard does. */
-const typed = (data: string) =>
+/** Puts text into the terminal at once, as a phone's keyboard does: after what
+ * its field holds, or in place of it. */
+const typed = (data: string, inputType = "insertText") =>
   act(async () => {
     const screen = document.querySelector(".terminal-xterm");
     const field = screen?.querySelector("textarea") ?? document.createElement("textarea");
     screen?.append(field);
-    const said = { data, inputType: "insertText", bubbles: true };
+    const said = { data, inputType, bubbles: true };
     if (!field.dispatchEvent(new InputEvent("beforeinput", { ...said, cancelable: true }))) return;
-    field.value += data;
+    field.value = inputType === "insertText" ? field.value + data : data;
     field.dispatchEvent(new InputEvent("input", said));
   });
 /** What the terminal sends, pastes among it: one never opened has no field to paste by. */
@@ -380,20 +381,34 @@ test("several lines from the keyboard at the prompt are asked about, and run onl
   expect(sent).toEqual([]);
   expect(document.querySelector(".terminal-paste-preview")?.textContent).toBe("echo a\necho b");
   await press("Paste");
-  expect(sent).toEqual(["echo a\recho b\r"]);
+  // The last line's Enter is the person's.
+  expect(sent).toEqual(["echo a\recho b"]);
+});
+
+test("a word the keyboard replaces with lines is taken back only by a yes", async () => {
+  await open(viewOf({ terminals: [row("tapi00", "api")] }), { terminal: "tapi00" });
+  const sent = heard();
+  await typed("ls");
+  await typed("ls\ncd", "insertReplacementText");
+  await press("Cancel");
+  // The line is as it was, and what is typed next goes on from there.
+  await typed(" -l");
+  expect(sent).toEqual(["ls", " -l"]);
+  await typed("pwd\ncd", "insertReplacementText");
+  expect(sent).toEqual(["ls", " -l"]);
+  await press("Paste");
+  expect(sent).toEqual(["ls", " -l", "\x7f\x7f\x7f", "pwd\rcd"]);
 });
 
 test.each(["prompt", "running"] as const)(
-  "one line the keyboard ends itself waits for a yes, its shell %s",
+  "one line the keyboard ends itself is typed and never run, its shell %s",
   async (state) => {
     const status = state === "prompt" ? { state } : { state, command: "ssh harbor", since: 0 };
     await open(viewOf({ terminals: [row("tapi00", "api", { status })] }), { terminal: "tapi00" });
     const sent = heard();
     await typed("rm -rf build\n");
-    expect(sent).toEqual([]);
-    expect(document.body.textContent).toContain("Paste 1 line?");
-    await press("Cancel");
-    expect(sent).toEqual([]);
+    expect(sent).toEqual(["rm -rf build"]);
+    expect(document.querySelector(".terminal-paste-preview")).toBeNull();
   },
 );
 

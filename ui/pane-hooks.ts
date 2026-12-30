@@ -169,14 +169,14 @@ export function useWriting(
   screen: PaneScreen | undefined,
   host: RefObject<HTMLDivElement | null>,
   inHand: boolean,
-  to: { paste(text: string): void; ctrl(typed: string): string },
+  to: { paste(text: string, back: string): void; ctrl(typed: string): string },
 ): void {
   const paste = useEffectEvent(to.paste);
   const ctrl = useEffectEvent(to.ctrl);
   useEffect(() => {
     if (!host.current || !screen || !inHand) return;
     const writing = typesAsWritten(host.current, screen.term, {
-      paste: (text) => paste(text),
+      paste: (text, back) => paste(text, back),
       ctrl: (typed) => ctrl(typed),
     });
     return () => writing.dispose();
@@ -432,14 +432,14 @@ export function usePaste(
   /** A paste of files away from the terminal's computer, which types nothing. */
   refuse: () => void,
 ) {
-  const [asking, setAsking] = useState<string>();
+  const [asking, setAsking] = useState<{ text: string; back?: string }>();
   if (away && asking !== undefined) setAsking(undefined);
   const here = useHere();
   const atPrompt = useEffectEvent(prompt);
   const refuseIt = useEffectEvent(refuse);
   const isHere = useEffectEvent(() => here);
   const put = (text: string) => {
-    if (previews(text, prompt())) setAsking(text);
+    if (previews(text, prompt())) setAsking({ text });
     else screen?.term.paste(text);
   };
   const putIt = useEffectEvent(put);
@@ -462,12 +462,14 @@ export function usePaste(
     return () => element.removeEventListener("paste", pasted, true);
   }, [screen, host]);
   return {
-    /** Pastes `text` once the person says so, whatever runs there. */
-    ask: setAsking,
+    /** Pastes `text` once the person says so, whatever runs there; `back` goes
+     * right before it. */
+    ask: (text: string, back: string) => setAsking({ text, back }),
     /** The lines waiting for the person's yes. */
-    asking,
+    asking: asking?.text,
     answer: (paste: boolean) => {
-      if (paste && asking !== undefined) screen?.term.paste(asking);
+      if (paste && asking?.back) screen?.term.input(asking.back);
+      if (paste && asking) screen?.term.paste(asking.text);
       setAsking(undefined);
     },
     /** The menu's Paste: what the clipboard holds once it answers. */
@@ -475,7 +477,11 @@ export function usePaste(
       pasteClipboard(
         readClipboard,
         () => atPrompt(),
-        { preview: setAsking, paste: (text) => screen?.term.paste(text), refuse: refuseIt },
+        {
+          preview: (text) => setAsking({ text }),
+          paste: (text) => screen?.term.paste(text),
+          refuse: refuseIt,
+        },
         here,
       ),
   };
