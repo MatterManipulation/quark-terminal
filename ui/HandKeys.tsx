@@ -22,18 +22,17 @@ const REPEAT_MS = 60;
 
 export function HandKeys({ screen, ctrl }: { screen: PaneScreen | undefined; ctrl: Ctrl }) {
   const typing = useTyping(screen);
+  // The line may change under what the keyboard last wrote: it starts anew.
+  const anew = () => {
+    if (screen?.term.textarea) screen.term.textarea.value = "";
+  };
   const send = (keys: string) => {
-    if (!screen) return;
-    const { term } = screen;
-    // The line may change under what the keyboard last wrote: it starts anew.
-    if (term.textarea) term.textarea.value = "";
-    term.input(keys);
+    anew();
+    ctrl.set(false);
+    screen?.term.input(keys);
   };
   const arrow = (letter: string) => {
-    if (ctrl.on) {
-      ctrl.set(false);
-      return send(`\x1b[1;5${letter}`);
-    }
+    if (ctrl.on) return send(`\x1b[1;5${letter}`);
     send(screen?.term.modes.applicationCursorKeysMode ? `\x1bO${letter}` : `\x1b[${letter}`);
   };
   return (
@@ -49,6 +48,7 @@ export function HandKeys({ screen, ctrl }: { screen: PaneScreen | undefined; ctr
           name="Control"
           pressed={ctrl.on}
           onPress={() => {
+            anew();
             ctrl.set(!ctrl.on);
             // The key it goes with is the keyboard's.
             if (!ctrl.on && screen && !typing) raise(screen.term);

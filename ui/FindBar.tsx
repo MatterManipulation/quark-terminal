@@ -1,8 +1,16 @@
 // Find in a terminal's scrollback: as the person types, with the count of
 // matches, case and pattern toggles, next and previous. In the hand it is the
-// page's bar, on the keyboard, without the toggles.
+// page's bar, on the keyboard, and the toggles are in the page's menu.
 
-import { Button, TextField, Tooltip, useEscapeToClose, useInHand, WindowDock } from "@matter/ui";
+import {
+  Button,
+  TextField,
+  Tooltip,
+  useEscapeToClose,
+  useInHand,
+  WindowActions,
+  WindowDock,
+} from "@matter/ui";
 import type { SearchAddon } from "@xterm/addon-search";
 import { type RefObject, useEffect, useRef, useState } from "react";
 import { Icon } from "./icons.js";
@@ -55,6 +63,17 @@ export function FindBar({
     }
   };
 
+  /** As the toggles now say: the addon counts the same words anew only once it
+   * has forgotten them, whatever else changed. */
+  const findBy = (by: { caseSensitive: boolean; regex: boolean }) => {
+    setCase(by.caseSensitive);
+    setRegex(by.regex);
+    search.clearDecorations();
+    find(true, true, { query, ...by });
+  };
+  const toggleCase = () => findBy({ caseSensitive: !caseSensitive, regex });
+  const toggleRegex = () => findBy({ caseSensitive, regex: !regex });
+
   const count = !query
     ? ""
     : !results || results.count === 0
@@ -100,10 +119,7 @@ export function FindBar({
               active={caseSensitive}
               aria-pressed={caseSensitive}
               aria-label="Match case"
-              onClick={() => {
-                setCase(!caseSensitive);
-                find(true, true, { query, caseSensitive: !caseSensitive, regex });
-              }}
+              onClick={toggleCase}
               icon={<Icon name="case" />}
             />
           </Tooltip>
@@ -115,10 +131,7 @@ export function FindBar({
               active={regex}
               aria-pressed={regex}
               aria-label="Use a regular expression"
-              onClick={() => {
-                setRegex(!regex);
-                find(true, true, { query, caseSensitive, regex: !regex });
-              }}
+              onClick={toggleRegex}
               icon={<Icon name="regex" />}
             />
           </Tooltip>
@@ -154,5 +167,18 @@ export function FindBar({
       </Tooltip>
     </search>
   );
-  return inHand ? <WindowDock label="Find">{bar}</WindowDock> : bar;
+  if (!inHand) return bar;
+  return (
+    <>
+      <WindowActions
+        more={[
+          [
+            { label: "Match case", pressed: caseSensitive, onSelect: toggleCase },
+            { label: "Regular expression", pressed: regex, onSelect: toggleRegex },
+          ],
+        ]}
+      />
+      <WindowDock label="Find">{bar}</WindowDock>
+    </>
+  );
 }

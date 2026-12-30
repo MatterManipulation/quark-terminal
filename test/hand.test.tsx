@@ -52,6 +52,8 @@ const still = class {
 vi.stubGlobal("IntersectionObserver", still);
 vi.stubGlobal("ResizeObserver", still);
 
+const device = navigator;
+
 let root: Root;
 let host: HTMLElement;
 let term: Terminal;
@@ -74,6 +76,7 @@ afterEach(() => {
   act(() => root.unmount());
   host.remove();
   vi.restoreAllMocks();
+  vi.stubGlobal("navigator", device);
 });
 
 /** Terminal's window on a phone, at its list or on the page of `params`'
@@ -221,11 +224,115 @@ test("the bar's keys reach the shell, arrows as its program asks, and ctrl waits
   await press("Left");
   expect(sent.at(-1)).toBe("\x1b[1;5D");
   expect(button("Control")?.getAttribute("aria-pressed")).toBe("false");
-  await press("Control");
-  await act(async () => term.input("c"));
-  expect(button("Control")?.getAttribute("aria-pressed")).toBe("false");
   // The first went at once; the rest wait their turn behind it.
   expect(of("input")[0]?.[1]).toMatchObject({ id: "tapi00", data: "\x1b" });
+});
+
+/** Puts text into the terminal at once, as a phone's keyboard does. */
+const typed = (data: string) =>
+  act(async () => {
+    const screen = document.querySelector(".terminal-xterm");
+    const field = screen?.querySelector("textarea") ?? document.createElement("textarea");
+    screen?.append(field);
+    const said = { data, inputType: "insertText", bubbles: true };
+    if (!field.dispatchEvent(new InputEvent("beforeinput", { ...said, cancelable: true }))) return;
+    field.value += data;
+    field.dispatchEvent(new InputEvent("input", said));
+  });
+/** What the terminal sends, pastes among it: one never opened has no field to paste by. */
+const heard = () => {
+  const sent: string[] = [];
+  term.onData((data) => sent.push(data));
+  vi.spyOn(term, "paste").mockImplementation((text) => term.input(text.replaceAll("\n", "\r")));
+  return sent;
+};
+const ctrlHeld = () => button("Control")?.getAttribute("aria-pressed") === "true";
+
+test("ctrl goes with the next letter typed, once: never a paste, nor what comes after it", async () => {
+  await open(viewOf({ terminals: [row("tapi00", "api")] }), { terminal: "tapi00" });
+  const sent = heard();
+  await press("Control");
+  await act(async () => term.paste("d"));
+  expect([sent, ctrlHeld()]).toEqual([["d"], true]);
+  // A word put in at once: ctrl with its first letter, the rest as it is.
+  await typed("c ");
+  expect([sent, ctrlHeld()]).toEqual([["d", "\x03 "], false]);
+  await typed("d");
+  expect(sent.at(-1)).toBe("d");
+});
+
+test("ctrl lets go when the terminal leaves sight", async () => {
+  const frame = testFrame({ hand: true });
+  await open(viewOf({ terminals: [row("tapi00", "api")] }), { terminal: "tapi00" }, frame);
+  await press("Control");
+  await act(async () => frame.setInSight(false));
+  await act(async () => frame.setInSight(true));
+  expect(ctrlHeld()).toBe(false);
+});
+
+test("several lines from the keyboard at the prompt are asked about, and run only once", async () => {
+  await open(viewOf({ terminals: [row("tapi00", "api")] }), { terminal: "tapi00" });
+  const sent = heard();
+  await typed("echo a\necho b\n");
+  expect(sent).toEqual([]);
+  expect(document.querySelector(".terminal-paste-preview")?.textContent).toBe("echo a\necho b");
+  await press("Paste");
+  expect(sent).toEqual(["echo a\recho b\r"]);
+});
+
+test("a copy the browser refuses says so and keeps the selection; one that works lets go of it", async () => {
+  const { frame } = await open(viewOf({ terminals: [row("tapi00", "api")] }), {
+    terminal: "tapi00",
+  });
+  vi.spyOn(term, "hasSelection").mockReturnValue(true);
+  vi.spyOn(term, "getSelection").mockReturnValue("one two");
+  vi.spyOn(term, "selectAll").mockImplementation(() => {});
+  const cleared = vi.spyOn(term, "clearSelection").mockImplementation(() => {});
+  const writeText = vi.fn().mockRejectedValueOnce(new Error("denied")).mockResolvedValue(undefined);
+  vi.stubGlobal("navigator", Object.create(navigator, { clipboard: { value: { writeText } } }));
+  const all = frame
+    .actions()
+    .more.flat()
+    .find(({ label }) => label === "Select all");
+  await act(async () => (all as { onSelect(): void }).onSelect());
+  const said = () => document.querySelector(".terminal-pane-problem")?.textContent;
+  await press("Copy");
+  expect(said()).toContain("couldn't copy");
+  expect(cleared).not.toHaveBeenCalled();
+  // A press elsewhere puts the tools away, and what they said.
+  await act(async () =>
+    document.body.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true })),
+  );
+  expect([button("Copy"), said()]).toEqual([undefined, undefined]);
+  writeText.mockRejectedValueOnce(new Error("denied"));
+  await act(async () => (all as { onSelect(): void }).onSelect());
+  await press("Copy");
+  expect(said()).toContain("couldn't copy");
+  await press("Copy");
+  expect(said()).toBeUndefined();
+  expect(cleared).toHaveBeenCalledTimes(1);
+  expect(button("Copy")).toBeUndefined();
+});
+
+test("Find has Match case and Regular expression in its menu", async () => {
+  const { frame } = await open(viewOf({ terminals: [row("tapi00", "api")] }), {
+    terminal: "tapi00",
+  });
+  await act(async () => (frame.actions().actions[0] as { onSelect(): void }).onSelect());
+  const toggles = () =>
+    frame
+      .actions()
+      .more.flat()
+      .map((each) => [each.label, "pressed" in each && each.pressed]);
+  expect(toggles()).toEqual([
+    ["Match case", false],
+    ["Regular expression", false],
+  ]);
+  const [matchCase] = frame.actions().more.flat();
+  await act(async () => (matchCase as { onSelect(): void }).onSelect());
+  expect(toggles()[0]).toEqual(["Match case", true]);
+  await press("Close find");
+  expect(frame.actions().actions.map(({ label }) => label)).toEqual(["Find"]);
 });
 
 test("an ended terminal has the way to start it again in the bar, and no keys", async () => {

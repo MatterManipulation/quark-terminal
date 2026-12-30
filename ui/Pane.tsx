@@ -11,7 +11,14 @@ import { FindBar } from "./FindBar.js";
 import { HandKeys } from "./HandKeys.js";
 import { HoldTools } from "./HoldTools.js";
 import { Floating, LinkTip, type Marked, ProposalAt } from "./pane-layers.js";
-import { type Drawn, type PaneProps, type Tools, useDrawn, useTools } from "./pane-state.js";
+import {
+  type Drawn,
+  NOT_COPIED,
+  type PaneProps,
+  type Tools,
+  useDrawn,
+  useTools,
+} from "./pane-state.js";
 import { isEnded } from "./rows.js";
 
 const TOO_LARGE_TO_SHOW: Shown = {
@@ -50,6 +57,7 @@ export function Pane(props: PaneProps) {
   useEffect(() => {
     if (tools.finding) setMarked(undefined);
   }, [tools.finding]);
+  const problem = problemOf(drawn, row, tools.namingProblem);
   const ended = isEnded(row);
   // Start again from here: the focus goes to the terminal once its shell
   // runs, where the button that had it was.
@@ -79,9 +87,9 @@ export function Pane(props: PaneProps) {
       {...tools.drop.handlers}
     >
       <Screen props={props} drawn={drawn} tools={tools} host={host} pane={pane} findBar={findBar} />
-      {problemOf(drawn, row, tools.namingProblem) && (
-        <div className="terminal-pane-problem">
-          <ProblemNotice problem={problemOf(drawn, row, tools.namingProblem)} />
+      {problem && (
+        <div className={`terminal-pane-problem${problem === NOT_COPIED ? " over" : ""}`}>
+          <ProblemNotice problem={problem} />
           {drawn.readAgain && (
             <Button size="xs" onClick={drawn.readAgain}>
               Read again
@@ -100,7 +108,10 @@ export function Pane(props: PaneProps) {
           screen={drawn.screen}
           onCopy={tools.copy}
           onPaste={tools.onPaste}
-          onClose={() => drawn.setHeld(undefined)}
+          onClose={() => {
+            drawn.setHeld(undefined);
+            tools.copySaid();
+          }}
         />
       )}
       <Floating
@@ -116,16 +127,18 @@ export function Pane(props: PaneProps) {
 }
 
 /** What Terminal's window has of a terminal in the hand: Find and the rest in
- * the page's head, and in its bar the keys, or the way to start it again. */
+ * the page's head, and in its bar the keys, or the way to start it again.
+ * While Find is open both are its own. */
 function InHand(props: { row: TerminalRow; drawn: Drawn; tools: Tools; onRestart(): void }) {
   const { drawn, tools } = props;
+  if (tools.finding) return null;
   return (
     <>
       <WindowActions
         actions={[{ label: "Find", icon: "search", onSelect: () => tools.setFinding(true) }]}
         more={tools.handGroups}
       />
-      {tools.finding ? null : isEnded(props.row) ? (
+      {isEnded(props.row) ? (
         <WindowDock
           label="Terminal"
           lead={{ label: againOf(props.row), icon: "restart", onSelect: props.onRestart }}

@@ -5,7 +5,13 @@
 // output opens only where the person is at it; a file dropped from another
 // device is never typed into the shell.
 
-import { type TestWindowPort, testClient, testPeers, testWindowPort } from "@matter/testing";
+import {
+  type TestWindowPort,
+  testClient,
+  testFrame,
+  testPeers,
+  testWindowPort,
+} from "@matter/testing";
 import { FitAddon } from "@xterm/addon-fit";
 import { SearchAddon } from "@xterm/addon-search";
 import { Terminal } from "@xterm/xterm";
@@ -297,6 +303,7 @@ function sidebarOn(
   computers: Parameters<typeof testPeers>[0],
   rows: readonly TerminalRow[],
   inFront: readonly string[] = [],
+  hand = false,
 ) {
   const peers = testPeers(computers, { views });
   const did: string[] = [];
@@ -316,7 +323,7 @@ function sidebarOn(
     />,
     { at: { view: "terminals", params: {} } },
   );
-  draw(win.element);
+  draw(hand ? testFrame({ hand: true }).wrap(win.element) : win.element);
   return { ...peers, navigationRequests: win.navigationRequests, did };
 }
 const headings = () => [...document.querySelectorAll("h2")].map((each) => each.textContent);
@@ -490,4 +497,27 @@ test("a computer with no terminals says so only while it is reached", async () =
   act(() => void away("laptop"));
   await settled();
   expect(document.body.textContent).not.toContain("No terminals.");
+});
+
+test("on a phone a computer with no terminals keeps its heading and its New terminal", async () => {
+  const studio = computerOf();
+  studio.set(terminalsService.view, viewOf([row("tapi00", "api")]));
+  const laptop = computerOf();
+  laptop.set(terminalsService.view, viewOf([]));
+  const { navigationRequests } = sidebarOn(
+    [
+      { name: "studio", port: studio },
+      { name: "laptop", port: laptop },
+    ],
+    [row("tapi00", "api")],
+    [],
+    true,
+  );
+  await settled();
+  expect(headings()).toEqual(["studio", "laptop"]);
+  expect(document.body.textContent).toContain("No terminals.");
+  await press("New terminal on laptop");
+  expect(navigationRequests).toEqual([
+    { view: "terminals", params: { new: true }, on: "laptop", how: "navigate" },
+  ]);
 });

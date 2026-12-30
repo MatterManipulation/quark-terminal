@@ -480,13 +480,20 @@ test("a terminal renamed from its menu is asked its name in a dialog of its own"
 
 test("find looks for what is typed as it is typed, and again as a toggle changes", async () => {
   const sought: { text: string; caseSensitive?: boolean; regex?: boolean }[] = [];
+  // The addon counts anew only for words it doesn't hold: it misses a changed option.
+  let held: string | undefined;
+  const counted: string[] = [];
   const search = {
     findNext: (text: string, options: { caseSensitive?: boolean; regex?: boolean }) => {
       sought.push({ text, caseSensitive: options.caseSensitive, regex: options.regex });
+      if (text !== held) counted.push(text);
+      held = text;
       return true;
     },
     findPrevious: () => true,
-    clearDecorations: () => undefined,
+    clearDecorations: () => {
+      held = undefined;
+    },
     onDidChangeResults: () => ({ dispose: () => undefined }),
   };
   draw(<FindBar search={search as never} colors={{} as never} onClose={() => undefined} />);
@@ -498,6 +505,7 @@ test("find looks for what is typed as it is typed, and again as a toggle changes
     { text: "npm", caseSensitive: true, regex: false },
     { text: "npm", caseSensitive: true, regex: true },
   ]);
+  expect(counted).toEqual(["npm", "npm", "npm"]);
 });
 
 // —— A pane's feed, read while the person can see the pane ——

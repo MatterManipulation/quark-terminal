@@ -11,7 +11,8 @@ export function HoldTools(props: {
   at: HeldAt;
   pane: RefObject<HTMLElement | null>;
   screen: PaneScreen;
-  onCopy(): void;
+  /** Answers whether it copied: what couldn't be stays selected. */
+  onCopy(): Promise<boolean>;
   /** None where nothing can be typed. */
   onPaste: (() => void) | undefined;
   onClose(): void;
@@ -55,8 +56,8 @@ export function HoldTools(props: {
       {selected && (
         <Button
           variant="ghost"
-          onClick={() => {
-            onCopy();
+          onClick={async () => {
+            if (!(await onCopy())) return;
             term.clearSelection();
             onClose();
           }}

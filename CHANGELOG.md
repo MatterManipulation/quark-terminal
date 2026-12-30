@@ -3,16 +3,18 @@
 ## Unreleased
 
 - On a phone the list of terminals is a page of its own, each terminal with its folder and what runs there, or the command an agent waits to run. Hold a row for its menu.
-- On a phone one terminal fills the screen, a split's too, with no tabs. Its bar has esc, tab, ctrl (it waits for the next key), the arrows and the keyboard. Opening a terminal no longer brings the keyboard: a tap does, and never on an ended one.
+- On a phone one terminal fills the screen, a split's too, with no tabs. Its bar has esc, tab, ctrl (it goes with the next letter typed, once, and lets go when you leave), the arrows and the keyboard. Opening a terminal no longer brings the keyboard: a tap does, and never on an ended one.
 - On a phone closing the terminal you are at, there or on another device, returns to the list.
 - The question before closing a terminal names what runs as you typed it.
 - On a phone hold the output to select a word, draw on to select more, then **Copy**; pinch to size the words, kept on that phone.
 - A finger drawn up or down scrolls less, vim and any other full-screen program, as a wheel does.
-- On a phone what you type shows letter by letter: the keyboard's words went to the shell only once each was done, so ctrl with a letter, and vim, missed them.
+- On a phone what you type shows letter by letter: the keyboard's words went to the shell only once each was done, so ctrl with a letter, and vim, missed them. Words the keyboard completes and emoji come whole, and several lines it puts in at once are asked about like a paste.
+- A copy the browser refuses says so and keeps the selection.
+- On a phone, Find has **Match case** and **Regular expression** in its **…** menu.
 - On a phone an agent's command stands over the bar with **Run**, **Edit** and **Deny…**, and the prompt stays in sight above it.
 - A terminal running PowerShell 7.3 or later takes your commands: it printed a new prompt over and over and took none. Each command you type is a block with its output and status, as in the other shells.
 - A command you let an agent run no longer has its card over its output at the prompt while it runs; the card in the conversation shows that it runs, with its last lines.
-- With Terminal on more than one computer, the sidebar lists each computer's terminals under its name, with a **+** that opens a new terminal there. A computer that can't be reached keeps its terminals listed, dimmed. With one computer nothing changes.
+- With Terminal on more than one computer, the sidebar lists each computer's terminals under its name, with a **+** that opens a new terminal there. A computer that can't be reached keeps its terminals listed, dimmed. One with no terminals keeps its name and **+**, on a phone too. With one computer nothing changes.
 - A terminal whose computer can't be reached takes no typing, paste or dropped file until it is back; its screen stays to read, search and copy. A key lost as it dropped says so until then.
 - An agent allowed to read your terminals can list them too: listing moved from **Open terminals and suggest commands for you to run** to **Read your terminals**.
 - A terminal held in another quark's own box has **Open in Terminal** at its screen's corner, under the pointer.

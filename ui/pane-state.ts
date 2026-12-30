@@ -38,6 +38,7 @@ import {
   usePaste,
   useScreen,
   useVisible,
+  useWriting,
 } from "./pane-hooks.js";
 import { isEnded } from "./rows.js";
 import { useLookSettings } from "./settings.js";
@@ -73,7 +74,8 @@ interface WindowActions {
   onClose(): void;
 }
 
-/** The bar's ctrl: pressed, it holds until the next key, and goes with it. */
+/** The bar's ctrl: pressed, it holds until the next key typed, and goes with
+ * it; `take` hears only those, never a paste or what a terminal reports. */
 function useCtrl() {
   const [on, setOn] = useState(false);
   const holds = useRef(false);
@@ -81,12 +83,13 @@ function useCtrl() {
     holds.current = next;
     setOn(next);
   }, []);
-  /** What was typed, with ctrl where it holds. What isn't one key (a paste,
-   * what the terminal itself reports) leaves it held. */
+  /** What was typed, with ctrl where it holds: of a word put in at once, its
+   * first letter alone, the rest as it is, as Termux has it. */
   const take = (typed: string) => {
-    if (!holds.current || [...typed].length !== 1) return typed;
+    if (!holds.current) return typed;
     set(false);
-    return withCtrl(typed);
+    const [first = "", ...rest] = typed;
+    return withCtrl(first) + rest.join("");
   };
   return { on, set, take };
 }
@@ -127,7 +130,7 @@ export function useDrawn(
     onMark,
     // Keys meant for a screen the person can't see go nowhere.
     onTyped: (data) => {
-      if (!unavailable) send(ctrl.take(data));
+      if (!unavailable) send(data);
     },
   });
   const { fed, seen, feedProblem, readAgain } = useFed(row.id, me, screen, host, (said) => {
@@ -135,6 +138,10 @@ export function useDrawn(
     setReadProblem(undefined);
     setUnavailable(said.unavailable);
   });
+  const { set: setCtrl } = ctrl;
+  useEffect(() => {
+    if (!seen) setCtrl(false);
+  }, [seen, setCtrl]);
   useAway(screen, away);
   const reading = readProblem ?? feedProblem;
   // In the hand a terminal behind the list keeps the size it has elsewhere,
@@ -216,6 +223,12 @@ const FROM_ANOTHER_DEVICE: Shown = {
   message: "A file from this device can't be given to a shell on another computer.",
 };
 
+/** Said over the pane, not under it: a terminal resized lets go of its selection. */
+export const NOT_COPIED: Shown = {
+  message: "This browser couldn't copy the selection.",
+  guidance: "Allow Matter to use the clipboard in the browser's settings, then copy again.",
+};
+
 /** What the person does at a pane beside typing: its menu, find, a paste,
  * files dropped on it. */
 export function useTools(props: PaneProps, drawn: Drawn, host: RefObject<HTMLDivElement | null>) {
@@ -240,6 +253,7 @@ export function useTools(props: PaneProps, drawn: Drawn, host: RefObject<HTMLDiv
     () => row.status.state === "prompt",
     () => setProblem(FROM_ANOTHER_DEVICE),
   );
+  useWriting(screen, host, inHand, { paste: paste.put, ctrl: drawn.ctrl.take });
   const ended = isEnded(row);
   // In the hand the focus is the keyboard, which only the person brings.
   const focus = () => {
@@ -262,8 +276,19 @@ export function useTools(props: PaneProps, drawn: Drawn, host: RefObject<HTMLDiv
     }
     return true;
   });
-  const copy = () => {
-    if (screen?.term.hasSelection()) void navigator.clipboard.writeText(screen.term.getSelection());
+  /** A copy refused is no longer said. */
+  const copySaid = () => setProblem((now) => (now === NOT_COPIED ? undefined : now));
+  /** Answers whether it copied; a browser that refuses, or has no clipboard, says so. */
+  const copy = async () => {
+    if (!screen?.term.hasSelection()) return false;
+    try {
+      await navigator.clipboard.writeText(screen.term.getSelection());
+      copySaid();
+      return true;
+    } catch {
+      setProblem(NOT_COPIED);
+      return false;
+    }
   };
   const selectAll = () => {
     screen?.term.selectAll();
@@ -281,7 +306,7 @@ export function useTools(props: PaneProps, drawn: Drawn, host: RefObject<HTMLDiv
     });
   const groups: MenuGroups = [
     [
-      { label: "Copy", onSelect: copy, disabled: !screen?.term.hasSelection() },
+      { label: "Copy", onSelect: () => void copy(), disabled: !screen?.term.hasSelection() },
       { label: "Paste", onSelect: onPaste, disabled: !pastes },
       { label: "Select all", onSelect: selectAll },
     ],
@@ -322,6 +347,7 @@ export function useTools(props: PaneProps, drawn: Drawn, host: RefObject<HTMLDiv
     groups,
     handGroups,
     copy,
+    copySaid,
     /** Pastes what the clipboard holds; none where nothing can be typed. */
     onPaste: pastes ? onPaste : undefined,
     /** Why the agent couldn't name it. */

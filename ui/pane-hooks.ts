@@ -120,7 +120,7 @@ export function useScreen(
 }
 
 /** The pane under a finger, in the hand: a tap types, a hold selects, two
- * fingers size its words, and a phone's keyboard is heard as it writes. */
+ * fingers size its words. */
 export function useFingers(
   screen: PaneScreen | undefined,
   host: RefObject<HTMLDivElement | null>,
@@ -144,7 +144,6 @@ export function useFingers(
     const listening = [
       selectsByHold(element, term, (at) => held(at)),
       typesByTap(element, term, () => types()),
-      typesAsWritten(element, term),
       sizesByPinch(
         element,
         () => size(),
@@ -154,6 +153,25 @@ export function useFingers(
     return () => {
       for (const each of listening) each.dispose();
     };
+  }, [screen, host, inHand]);
+}
+
+/** What the person writes in the hand, heard as it is written. */
+export function useWriting(
+  screen: PaneScreen | undefined,
+  host: RefObject<HTMLDivElement | null>,
+  inHand: boolean,
+  to: { paste(text: string): void; ctrl(typed: string): string },
+): void {
+  const paste = useEffectEvent(to.paste);
+  const ctrl = useEffectEvent(to.ctrl);
+  useEffect(() => {
+    if (!host.current || !screen || !inHand) return;
+    const writing = typesAsWritten(host.current, screen.term, {
+      paste: (text) => paste(text),
+      ctrl: (typed) => ctrl(typed),
+    });
+    return () => writing.dispose();
   }, [screen, host, inHand]);
 }
 
@@ -412,6 +430,11 @@ export function usePaste(
   const atPrompt = useEffectEvent(prompt);
   const refuseIt = useEffectEvent(refuse);
   const isHere = useEffectEvent(() => here);
+  const put = (text: string) => {
+    if (previews(text, prompt())) setAsking(text);
+    else screen?.term.paste(text);
+  };
+  const putIt = useEffectEvent(put);
   useEffect(() => {
     const element = host.current;
     if (!element || !screen) return;
@@ -425,15 +448,14 @@ export function usePaste(
         files: (data?.files.length ?? 0) > 0 || (data?.types.includes("Files") ?? false),
       };
       if (refused(clipped, isHere())) return refuseIt();
-      const { text } = clipped;
-      if (!text) return;
-      if (previews(text, atPrompt())) setAsking(text);
-      else screen.term.paste(text);
+      if (clipped.text) putIt(clipped.text);
     };
     element.addEventListener("paste", pasted, true);
     return () => element.removeEventListener("paste", pasted, true);
   }, [screen, host]);
   return {
+    /** Pastes `text`, once the person says so where its lines are asked about. */
+    put,
     /** The lines waiting for the person's yes. */
     asking,
     answer: (paste: boolean) => {

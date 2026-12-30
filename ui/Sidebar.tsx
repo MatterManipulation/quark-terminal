@@ -124,10 +124,6 @@ export function Sidebar({
       onValue={setQuery}
     />
   );
-  // A computer with nothing in it is no group in the hand.
-  const listed = inHand
-    ? everywhere.filter(({ read }) => read.state !== "ready" || read.value.terminals.length > 0)
-    : everywhere;
 
   return (
     <nav className="terminal-sidebar" aria-label="Terminals">
@@ -149,7 +145,7 @@ export function Sidebar({
       ) : (
         <div className="terminal-rows-scroll">
           <OnEach
-            of={listed}
+            of={everywhere}
             beside={(computer) =>
               !isAway(computer) && <NewOn name={computer.name} {...(computer.own && { create })} />
             }
@@ -282,16 +278,18 @@ function Terminals({
 
   if (away && (rows.length === 0 || query.trim())) return null;
   if (rows.length === 0)
-    return inHand ? (
+    return !onCreate ? (
+      <ListState tone="muted" className="terminal-none">
+        No terminals.
+      </ListState>
+    ) : inHand ? (
       <ListState className="terminal-none">Terminals you open are listed here.</ListState>
-    ) : onCreate ? (
+    ) : (
       <ListState>
         <Button size="sm" onClick={onCreate}>
           New terminal
         </Button>
       </ListState>
-    ) : (
-      <ListState tone="muted">No terminals.</ListState>
     );
   if (shown.length === 0)
     return (

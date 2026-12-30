@@ -338,6 +338,15 @@
   gap: 8px;
   margin: 6px 12px;
 }
+.terminal-pane-problem.over {
+  position: absolute;
+  z-index: 20;
+  inset: auto 0 0;
+  padding: 8px 12px;
+  border: 1px solid var(--matter-border-subtle);
+  border-radius: var(--matter-radius);
+  background: var(--matter-raised);
+}
 .terminal-link-tip {
   position: absolute;
   z-index: 20;
