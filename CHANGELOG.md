@@ -4,6 +4,7 @@
 
 - On a phone the list of terminals is a page of its own, each terminal with its folder and what runs there, or the command an agent waits to run. Hold a row for its menu.
 - On a phone one terminal fills the screen, a split's too, with no tabs. Its bar has esc, tab, ctrl (it waits for the next key), the arrows and the keyboard. Opening a terminal no longer brings the keyboard: a tap does, and never on an ended one.
+- On a phone closing the terminal you are at, there or on another device, returns to the list.
 - On a phone hold the output to select a word, draw on to select more, then **Copy**; pinch to size the words, kept on that phone.
 - A finger drawn up or down scrolls less, vim and any other full-screen program, as a wheel does.
 - On a phone what you type shows letter by letter: the keyboard's words went to the shell only once each was done, so ctrl with a letter, and vim, missed them.

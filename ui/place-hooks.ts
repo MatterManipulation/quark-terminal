@@ -4,7 +4,8 @@
 
 import type { QuarkClient } from "@matter/sdk/window";
 import { useCall, useCommand, useNavigate, useWindowName } from "@matter/sdk/window";
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useSidebar } from "@matter/ui";
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import { afterClosing, type Layout, tabOf, terminalsOf } from "../src/layout.js";
 import type { TerminalRow, TerminalsView } from "../src/model.js";
 import { commands, terminalsService } from "../src/service.js";
@@ -16,12 +17,15 @@ import type { views } from "./views.js";
 type Params = { new?: true; terminal?: string };
 
 /** Which terminal the window is at: the one its place names, else the first
- * of the first tab; and the way to another, on the window's own computer. */
+ * of the first tab; and the way to another, on the window's own computer. In
+ * the hand one its place names that isn't there is none: another in its stead
+ * would take the phone's size. */
 export function useFocus(view: TerminalsView, params: Params, inHand = false) {
   const navigate = useNavigate<typeof views>();
   const { terminals: rows, tabs } = view;
   const known = rows.some((row) => row.id === params.terminal);
-  const focused = known ? params.terminal : tabs[0] && terminalsOf(tabs[0])[0];
+  const first = inHand && params.terminal ? undefined : firstOf(tabs[0]);
+  const focused = known ? params.terminal : first;
   const go = (terminal: string | undefined) => navigate("terminals", terminal ? { terminal } : {});
   const focus = (id: string) => {
     if (id !== params.terminal) go(id);
@@ -50,9 +54,23 @@ export function useCreate(at: Focus, params: Params, terminals: number, inHand =
   return { create, problem: creating.problem };
 }
 
+/** In the hand, returns to the list once the terminal that shows is closed,
+ * here or anywhere else. Called inside the window's `SidebarLayout`. */
+export function useListOnceClosed(rows: readonly TerminalRow[], focused: string | undefined) {
+  const { showList } = useSidebar();
+  const shown = useRef(focused);
+  const look = useEffectEvent(() => {
+    const closed = shown.current && !rows.some((row) => row.id === shown.current);
+    shown.current = focused;
+    if (closed) showList();
+  });
+  useLayoutEffect(() => look(), [rows, focused]);
+}
+
 /** Closing a terminal: asked first while a program runs in it; the window
- * then goes to the one beside it. */
-export function useClose(view: TerminalsView, at: Focus) {
+ * then goes to the one beside it, in the hand to the list
+ * (`useListOnceClosed`). */
+export function useClose(view: TerminalsView, at: Focus, inHand = false) {
   const closing = useCall(terminalsService.close);
   // Rows closed one after another each take their turn.
   const closeIt = useLane(closing.run);
@@ -60,7 +78,7 @@ export function useClose(view: TerminalsView, at: Focus) {
   const close = async (row: TerminalRow) => {
     setAsks(undefined);
     const closed = await closeIt({ id: row.id });
-    if (!closed.ok || row.id !== at.focused) return;
+    if (!closed.ok || inHand || row.id !== at.focused) return;
     at.go(afterClosing(view.tabs, row.id) ?? view.terminals.find((each) => each.id !== row.id)?.id);
   };
   return {

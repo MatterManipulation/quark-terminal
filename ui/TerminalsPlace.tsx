@@ -19,7 +19,14 @@ import type { TerminalRow, TerminalsView } from "../src/model.js";
 import { commands, terminalsService } from "../src/service.js";
 import type { Shown } from "./catch-up.js";
 import { Pane } from "./Pane.js";
-import { type Focus, useClose, useCreate, useFocus, useRows } from "./place-hooks.js";
+import {
+  type Focus,
+  useClose,
+  useCreate,
+  useFocus,
+  useListOnceClosed,
+  useRows,
+} from "./place-hooks.js";
 import { closingAsks } from "./rows.js";
 import { Sidebar } from "./Sidebar.js";
 import { SplitView } from "./SplitView.js";
@@ -42,7 +49,7 @@ export function TerminalsPlace({ params, client }: PlaceProps<typeof views, "ter
   const inHand = useInHand();
   const at = useFocus(view, params, inHand);
   const opening = useCreate(at, params, view.terminals.length, inHand);
-  const closing = useClose(view, at);
+  const closing = useClose(view, at, inHand);
   const rows = useRows(client);
   const { on, naming, named, findRequest } = useActions(view, rows, opening, closing);
   const shownIn = useMemo(newView, []);
@@ -146,23 +153,29 @@ interface StageProps {
   on: Actions;
 }
 
-/** The tabs, and the terminals of the one in front; in the hand the one the
- * person picked, whatever it shares a tab with at the desk. */
+/** In the hand, the terminal the person picked by itself, whatever it shares a
+ * tab with at the desk. */
+function OnePane(props: StageProps) {
+  const { focused } = props.at;
+  useListOnceClosed(props.view.terminals, focused);
+  return (
+    <div className="terminal-main">
+      <ProblemNotice className="terminal-place-problem" problem={props.problem} />
+      <div className="terminal-stage">
+        {focused && <PaneOf key={focused} id={focused} {...props} />}
+      </div>
+    </div>
+  );
+}
+
+/** The tabs, and the terminals of the one in front. */
 function Stage(props: StageProps) {
   const inHand = useInHand();
   const { view, at, on } = props;
   const { tabs } = view;
   const { focused, tabbed } = at;
   const tab = tabs[tabbed.active];
-  if (inHand)
-    return (
-      <div className="terminal-main">
-        <ProblemNotice className="terminal-place-problem" problem={props.problem} />
-        <div className="terminal-stage">
-          {focused && <PaneOf key={focused} id={focused} {...props} />}
-        </div>
-      </div>
-    );
+  if (inHand) return <OnePane {...props} />;
   return (
     <div className="terminal-main">
       {tabs.length > 1 && (

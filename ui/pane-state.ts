@@ -299,9 +299,9 @@ export function useTools(props: PaneProps, drawn: Drawn, host: RefObject<HTMLDiv
   // is the head's.
   const handGroups: MenuGroups = [
     [
-      { label: "Paste", icon: "read", onSelect: onPaste, disabled: !pastes },
-      { label: "Select all", icon: "focus", onSelect: selectAll },
-      { label: "Clear", icon: "minimize", onSelect: onClear },
+      { label: "Paste", icon: "paste", onSelect: onPaste, disabled: !pastes },
+      { label: "Select all", icon: "selectAll", onSelect: selectAll },
+      { label: "Clear", icon: "clear", onSelect: onClear },
     ],
     ...(props.window
       ? handActs({

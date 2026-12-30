@@ -22,12 +22,6 @@ import * as xtermDrawing from "../ui/xterm.js";
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT =
   true;
 
-// The kit's test frame is a compact page's; that a finger is on it is said here.
-vi.mock("@matter/ui", async (original) => ({
-  ...(await original<typeof import("@matter/ui")>()),
-  useInHand: () => true,
-}));
-
 const row = (id: string, name: string, over: Partial<TerminalRow> = {}): TerminalRow => ({
   id,
   name,
@@ -82,11 +76,12 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-/** Terminal's window in the hand at `params`, over what it asked its backend. */
+/** Terminal's window on a phone, at its list or on the page of `params`'
+ * terminal, over what it asked its backend. */
 async function open(
   view: TerminalsView,
   params: { terminal?: string } = {},
-  frame = testFrame({ compact: true }),
+  frame = testFrame({ hand: true }),
 ) {
   const port = testWindowPort();
   const asked: [member: string, input: unknown][] = [];
@@ -112,12 +107,26 @@ async function open(
     port.set(settings[key] as never, DEFAULT_SETTINGS[key] as never);
   const place = <TerminalsPlace params={params} client={testClient()} />;
   await act(async () => root.render(port.window(frame.wrap(place)).element));
-  return { asked, frame, of: (member: string) => asked.filter(([name]) => name === member) };
+  if (params.terminal) {
+    const current = document.querySelector<HTMLElement>('.terminal-row-open[aria-current="page"]');
+    if (!current) throw new Error(`${params.terminal} has no row in the list`);
+    await act(async () => current.click());
+  }
+  return {
+    asked,
+    frame,
+    port,
+    of: (member: string) => asked.filter(([name]) => name === member),
+    /** What the window hears its terminals are now. */
+    now: (next: TerminalsView) => act(async () => port.set(terminalsService.view, next)),
+  };
 }
 const button = (name: string) =>
   [...document.querySelectorAll("button")].find(
     (each) => (each.getAttribute("aria-label") ?? each.textContent?.trim()) === name,
   );
+const panes = () =>
+  [...document.querySelectorAll(".terminal-pane")].map((each) => each.getAttribute("aria-label"));
 const press = (name: string) => act(async () => button(name)?.click());
 
 test("the list says each terminal's folder and what runs or waits there, with no buttons on its rows", async () => {
@@ -171,9 +180,7 @@ test("a terminal of a split is there by itself, without tabs, and brings no keyb
     { terminal: "tdocs0" },
   );
   expect(document.querySelector('[role="tablist"]')).toBeNull();
-  expect(
-    [...document.querySelectorAll(".terminal-pane")].map((each) => each.getAttribute("aria-label")),
-  ).toEqual(["Terminal docs"]);
+  expect(panes()).toEqual(["Terminal docs"]);
   expect(focused).not.toHaveBeenCalled();
   // It sizes the terminal to the phone, as the page in sight.
   expect(of("claim")).toHaveLength(1);
@@ -181,12 +188,15 @@ test("a terminal of a split is there by itself, without tabs, and brings no keyb
   expect(actions.map(({ label }) => label)).toEqual(["Find"]);
   const rest = more.flat().map(({ label }) => label);
   expect(rest).toContain("Paste");
+  const signs = more.flat().map((each) => ("icon" in each ? each.icon : undefined));
+  expect(signs.slice(0, 3)).toEqual(["paste", "selectAll", "clear"]);
+  expect(signs).not.toContain(undefined);
   expect(rest).toContain("Close terminal");
   expect(rest).not.toContain("Split right");
 });
 
 test("the list in front, the terminal behind it keeps the size the desk gave it", async () => {
-  const behind = testFrame({ compact: true, inSight: false });
+  const behind = testFrame({ hand: true, inSight: false });
   const api = { terminal: "tapi00" };
   const { of } = await open(viewOf({ terminals: [row("tapi00", "api")] }), api, behind);
   expect(of("claim")).toEqual([]);
@@ -220,7 +230,11 @@ test("the bar's keys reach the shell, arrows as its program asks, and ctrl waits
 
 test("an ended terminal has the way to start it again in the bar, and no keys", async () => {
   const { frame, of } = await open(
-    viewOf({ terminals: [row("tapi00", "api", { status: { state: "ended", how: "Exited" } })] }),
+    viewOf({
+      terminals: [row("tapi00", "api", { status: { state: "ended", how: "Exited" } })],
+      // In front, so its row isn't folded away.
+      tabs: [{ terminal: "tapi00" }],
+    }),
     { terminal: "tapi00" },
   );
   expect(button("Keyboard")).toBeUndefined();
@@ -256,4 +270,44 @@ test("the card's edit and its denial each have a way back, and only a field pres
   expect(document.activeElement?.tagName).not.toBe("INPUT");
   await press("Cancel");
   expect(button("Run")).toBeDefined();
+});
+
+test("closing a terminal on its own page returns to the list, not to the next terminal", async () => {
+  const [api, docs] = [row("tapi00", "api"), row("tdocs0", "docs")];
+  const tabs = [{ terminal: "tapi00" }, { terminal: "tdocs0" }];
+  const { frame, port, now, of } = await open(viewOf({ terminals: [api, docs], tabs }), {
+    terminal: "tapi00",
+  });
+  const closed: unknown[] = [];
+  port.on(terminalsService.close, (input) => {
+    closed.push(input);
+    return undefined as never;
+  });
+  const claims = of("claim").length;
+  expect(panes()).toEqual(["Terminal api"]);
+  const close = frame
+    .actions()
+    .more.flat()
+    .find(({ label }) => label === "Close terminal");
+  await act(async () => (close as { onSelect(): void }).onSelect());
+  expect(closed).toEqual([{ id: "tapi00" }]);
+  await now(viewOf({ terminals: [docs], tabs: [{ terminal: "tdocs0" }] }));
+  expect(frame.actions().dock?.label).toBe("New terminal");
+  expect(frame.back()).toBe("none");
+  // The next one isn't drawn behind it, where it would take the phone's size.
+  expect(panes()).toEqual([]);
+  expect(of("claim")).toHaveLength(claims);
+});
+
+test("a terminal closed elsewhere while it shows returns to the list; another's closing changes nothing", async () => {
+  const [api, docs, web] = [row("tapi00", "api"), row("tdocs0", "docs"), row("tweb00", "web")];
+  const { frame, now } = await open(viewOf({ terminals: [api, docs, web] }), {
+    terminal: "tapi00",
+  });
+  await now(viewOf({ terminals: [api, docs] }));
+  expect(frame.actions().dock?.label).not.toBe("New terminal");
+  expect(panes()).toEqual(["Terminal api"]);
+  await now(viewOf({ terminals: [docs] }));
+  expect(frame.actions().dock?.label).toBe("New terminal");
+  expect(panes()).toEqual([]);
 });
