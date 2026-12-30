@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- On a phone the list of terminals is a page of its own, each terminal with its folder and what runs there, or the command an agent waits to run. Hold a row for its menu.
+- On a phone the list of terminals is a page of its own, each terminal with its folder and what runs there, or the command an agent waits to run, and under them the last three rows of its screen in the terminal's own colours, as they change. Hold a row for its menu.
 - On a phone one terminal fills the screen, a split's too, with no tabs. Its bar has esc, tab, ctrl (it goes with the next letter typed, once, and lets go when you leave), the arrows and the keyboard. Opening a terminal no longer brings the keyboard: a tap does, and never on an ended one.
 - On a phone closing the terminal you are at, there or on another device, returns to the list.
 - The question before closing a terminal names what runs as you typed it.

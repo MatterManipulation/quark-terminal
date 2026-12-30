@@ -521,3 +521,31 @@ test("on a phone a computer with no terminals keeps its heading and its New term
     { view: "terminals", params: { new: true }, on: "laptop", how: "navigate" },
   ]);
 });
+
+test("on a phone another computer's small screens are read there, and stay once it is away", async () => {
+  const rows = [row("tapi00", "api")];
+  const studio = computerOf();
+  studio.set(terminalsService.view, viewOf(rows));
+  const laptop = computerOf();
+  laptop.set(terminalsService.view, viewOf([row("tapi00", "notes")]));
+  // The same ID on each: another terminal.
+  studio.set(terminalsService.glimpse, { rows: [[{ text: "on studio" }]] }, { id: "tapi00" });
+  laptop.set(terminalsService.glimpse, { rows: [[{ text: "on laptop" }]] }, { id: "tapi00" });
+  const { away } = sidebarOn(
+    [
+      { name: "studio", port: studio },
+      { name: "laptop", port: laptop },
+    ],
+    rows,
+    [],
+    true,
+  );
+  await settled();
+  const screens = () =>
+    [...document.querySelectorAll(".terminal-row-screen")].map((each) => each.textContent);
+  expect(screens()).toEqual(["on studio", "on laptop"]);
+  act(() => void away("laptop"));
+  await settled();
+  expect(screens()).toEqual(["on studio", "on laptop"]);
+  expect(document.querySelector(".terminal-rows[data-away]")?.textContent).toContain("on laptop");
+});

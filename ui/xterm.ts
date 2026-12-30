@@ -13,6 +13,7 @@ import { swallowMarks } from "../src/marks.js";
 import type { Look } from "../src/model.js";
 import {
   matchColors,
+  mix,
   PALETTE_ROLES,
   paneGround,
   type Rgba,
@@ -193,6 +194,9 @@ export function useLook(
 ): {
   theme: ITheme;
   ground: string;
+  /** The quiet ground a list's small screens lie on, solid: the sunken role,
+   * or a step off it in the dark, where a phone's page is as dark itself. */
+  small: Rgba;
   font: string;
   matches: ReturnType<typeof matchColors>;
 } {
@@ -206,6 +210,7 @@ export function useLook(
     return {
       theme: themeOf(roles, mode, glass),
       ground: paneGround(roles["--matter-window"], glass),
+      small: mix(roles["--matter-text"], roles["--matter-sunken"], mode === "dark" ? 0.06 : 0),
       font: `${fontFamily ?? (variables["--matter-font-mono"] || "monospace")}, "${SYMBOLS_FONT}"`,
       matches: matchColors(roles),
     };

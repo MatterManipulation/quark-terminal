@@ -61,6 +61,7 @@ export function TerminalsPlace({ params, client }: PlaceProps<typeof views, "ter
       rows={view.terminals}
       proposals={view.proposals}
       home={view.home}
+      symbols={view.symbols && client.fileUrl(view.symbols)}
       focused={at.focused}
       inFront={inFront}
       onOpen={at.focus}

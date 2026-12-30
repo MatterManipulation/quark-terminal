@@ -11,6 +11,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import {
   DEFAULT_SETTINGS,
+  type Glimpse,
   type ProposalView,
   type TerminalRow,
   type TerminalsView,
@@ -157,6 +158,67 @@ test("the list says each terminal's folder and what runs or waits there, with no
   expect(lines).toEqual(["~/harbor · pnpm test", "~/harbor", "Claude wants to run git push"]);
   expect(button("Close api")).toBeUndefined();
   expect(frame.actions().dock?.label).toBe("New terminal");
+});
+
+/** The small screens in the list, each its rows' text; none where a row has no box. */
+const screens = () =>
+  [...document.querySelectorAll(".terminal-row")].map((each) => {
+    const box = each.querySelector(".terminal-row-screen");
+    return box && [...box.children].map((line) => line.textContent);
+  });
+const say = (...rows: string[]): Glimpse => ({ rows: rows.map((text) => [{ text }]) });
+
+test("each running terminal's last rows are under its lines, and an ended one's are not", async () => {
+  const { port } = await open(
+    viewOf({
+      terminals: [
+        row("tapi00", "api"),
+        row("tdocs0", "docs"),
+        row("told00", "old", { status: { state: "ended", how: "Ended" } }),
+      ],
+    }),
+  );
+  const followed = () =>
+    port.following(terminalsService.glimpse).map(({ input }) => (input as { id: string }).id);
+  expect(followed()).toEqual(["tapi00", "tdocs0"]);
+  // Its room is kept while it is read, so the list doesn't move as it comes.
+  expect(screens()).toEqual([[], []]);
+  await act(async () => {
+    port.set(
+      terminalsService.glimpse,
+      { rows: [[{ text: "ok", fg: 2 }, { text: " 12 passed" }], [{ text: "$" }]] },
+      { id: "tapi00" },
+    );
+    port.set(terminalsService.glimpse, { rows: [] }, { id: "tdocs0" });
+  });
+  // One with nothing on its screen has no box.
+  expect(screens()).toEqual([["ok 12 passed", "$"], null]);
+  // The row is named by its words alone, and a press on the screen is the row's.
+  const box = document.querySelector(".terminal-row-screen");
+  expect(box?.getAttribute("aria-hidden")).toBe("true");
+  expect(box?.closest("button")?.title).toBe("api\n~/harbor");
+  await press("Ended 1");
+  expect(screens()).toEqual([["ok 12 passed", "$"], null, null]);
+  expect(followed()).toEqual(["tapi00", "tdocs0"]);
+});
+
+test("the small screens are read only while the list is in sight, and stay as they were", async () => {
+  const { port, frame } = await open(viewOf({ terminals: [row("tapi00", "api")] }));
+  const followed = () => port.following(terminalsService.glimpse).length;
+  await act(async () => port.set(terminalsService.glimpse, say("built"), { id: "tapi00" }));
+  await act(async () => frame.setInSight(false));
+  expect([followed(), screens()]).toEqual([0, [["built"]]]);
+  await act(async () => frame.setInSight(true));
+  expect(followed()).toBe(1);
+  // The terminal's own page over the list.
+  await act(async () => document.querySelector<HTMLElement>(".terminal-row-open")?.click());
+  expect(followed()).toBe(0);
+});
+
+test("at the desk the list reads no screens", async () => {
+  const { port } = await open(viewOf({ terminals: [row("tapi00", "api")] }), {}, testFrame({}));
+  expect(port.following(terminalsService.glimpse)).toEqual([]);
+  expect(screens()).toEqual([null]);
 });
 
 test("a window with no terminals opens at its list and starts none", async () => {

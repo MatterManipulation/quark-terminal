@@ -42,6 +42,7 @@ import {
   choicesSchema,
   DEFAULT_SETTINGS,
   feedSchema,
+  glimpseSchema,
   PROPOSE_CALL_MS,
   proposeInput,
   proposeResult,
@@ -286,6 +287,9 @@ export const terminalsService = defineService("terminals", {
    * first pane reading it to shortly after the last has gone, and the
    * terminal shown meanwhile (`panes.ts`). */
   feed: { input: id, state: feedSchema, errors: [TerminalNotFound] },
+  /** What a terminal shows now, in small, for its row in a phone's list: read
+   * while the list is in sight, which shows no terminal (`glimpse.ts`). */
+  glimpse: { input: id, state: glimpseSchema, errors: [TerminalNotFound] },
   /** A pane catching up, answered at once: the whole screen to start or
    * after a gap, then the steps after `after`. */
   pull: {

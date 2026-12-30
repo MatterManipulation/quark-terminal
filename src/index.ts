@@ -35,6 +35,7 @@ import {
   ShellNotFound,
   TerminalNotFound,
 } from "./errors.js";
+import { glimpseOf, glimpsing } from "./glimpse.js";
 import { folderAt, Machine, pathsOnDisk } from "./machine.js";
 import { type Agent, DEFAULT_CHOICES, type Settings } from "./model.js";
 import { nameTerminal } from "./naming.js";
@@ -206,7 +207,8 @@ const forTheList = ({ machine, terminals, view }: Running) =>
     Generate
   >;
 
-/** What a pane asks of the terminal it draws, and a card of the command it shows running. */
+/** What a pane asks of the terminal it draws, a card of the command it shows
+ * running, and a phone's list of each terminal it lists. */
 const forPanes = ({ machine, terminals }: Running) =>
   ({
     // Open, in the scope Matter gives it, from its first reader to its last;
@@ -222,6 +224,12 @@ const forPanes = ({ machine, terminals }: Running) =>
       const terminal = yield* terminals.need(id);
       const state = yield* State.memory(terminalsService.tail, yield* tailOf(terminal, run));
       return { state, work: tailing(terminal, run, (now) => state.set(now)) };
+    }),
+    // Open while a phone's list shows the terminal's row.
+    glimpse: Effect.fn(function* ({ id }) {
+      const terminal = yield* terminals.need(id);
+      const state = yield* State.memory(terminalsService.glimpse, glimpseOf(terminal));
+      return { state, work: glimpsing(terminal, (now) => state.set(now)) };
     }),
     pull: ({ id, after }) => Effect.flatMap(terminals.need(id), (terminal) => terminal.pull(after)),
     drawFailed: ({ id, message }) =>
@@ -256,6 +264,7 @@ const forPanes = ({ machine, terminals }: Running) =>
   }) satisfies Serves<
     | "feed"
     | "tail"
+    | "glimpse"
     | "pull"
     | "drawFailed"
     | "input"

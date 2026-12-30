@@ -5,8 +5,8 @@
 // computer's terminals are a block under its name, in the kit's order, as
 // last read and quiet while that computer is away: they open, and take no act.
 // In the hand it is a page: each terminal with its folder and what runs there
-// or waits for the person, its acts in the menu a hold opens, and the search
-// and New terminal in the bar.
+// or waits for the person, and under them the last rows of its screen; its
+// acts in the menu a hold opens, and the search and New terminal in the bar.
 
 import { OnEach, useCall, useEverywhere, useNavigate, useUnreached } from "@matter/sdk/window";
 import {
@@ -29,6 +29,7 @@ import { terminalsService } from "../src/service.js";
 import type { Shown } from "./catch-up.js";
 import { again, handActs } from "./hand-acts.js";
 import { Icon } from "./icons.js";
+import { RowScreen, RowScreens } from "./RowScreen.js";
 import { isEnded, lineOf, markOf, ordered, programOf, subtitle } from "./rows.js";
 import type { views } from "./views.js";
 
@@ -47,6 +48,7 @@ export function Sidebar({
   rows,
   proposals,
   home,
+  symbols,
   focused,
   inFront,
   onOpen,
@@ -60,6 +62,8 @@ export function Sidebar({
   rows: readonly TerminalRow[];
   proposals: readonly ProposalView[];
   home: string;
+  /** Where the page finds Terminal's symbols font, for the hand's small screens. */
+  symbols?: string;
   focused: string | undefined;
   /** The terminals of the tab in front, drawn in the window now. */
   inFront: readonly string[];
@@ -125,7 +129,7 @@ export function Sidebar({
     />
   );
 
-  return (
+  const page = (
     <nav className="terminal-sidebar" aria-label="Terminals">
       {inHand ? (
         <>
@@ -167,6 +171,7 @@ export function Sidebar({
       )}
     </nav>
   );
+  return inHand ? <RowScreens symbols={symbols}>{page}</RowScreens> : page;
 }
 
 /** A computer's heading's New terminal, on it: the window's own computer's is
@@ -427,6 +432,7 @@ function Row({
             {mark === "unseen" && (
               <span className="terminal-row-unseen" title="Finished while you were away" />
             )}
+            {inHand && !ended && <RowScreen id={row.id} away={away} />}
           </button>
         )}
         {acts && !inHand && !renaming.editing && ended && (
