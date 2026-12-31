@@ -16,6 +16,7 @@ import {
   withCtrl,
   wordAt,
 } from "../ui/pane-hand.js";
+import { scrollsByTouch } from "../ui/pane-touch.js";
 
 beforeEach(() => void vi.useFakeTimers());
 afterEach(() => void vi.useRealTimers());
@@ -174,6 +175,7 @@ const tapped = async (text = "one two") => {
   const made = await pane(text);
   const { term, element, screen, selected } = made;
   let types = true;
+  scrollsByTouch(element, term, () => 10);
   selectsByHold(element, term, () => {});
   typesByTap(element, term, () => types);
   const heard: string[] = [];
@@ -244,6 +246,26 @@ test("a finger's tap may drift as far as a browser lets one, and no further", as
   }
   expect(heard()).toEqual(["mousedown 0 at 60,5", "mouseup 0 at 60,5"]);
 });
+
+test.each([
+  ["the scrollback", ""],
+  ["a program's wheel", "\x1b[?1000h"],
+])(
+  "a finger that moved %s by a row is no tap, however short; a drift that moved nothing is",
+  async (_, asks) => {
+    const lines = Array.from({ length: 10 }, (_, at) => `line-${at}`).join("\r\n");
+    const { screen, heard } = await tapped(lines + asks);
+    const { down, move, lifts, ends } = fingerOn(screen);
+    // Rows of 10 px: both are the pane's drag, and only the second goes a whole row.
+    for (const far of [9, 12]) {
+      down([45, 5]);
+      move([45, 5 + far]);
+      lifts([45, 5 + far]);
+      ends([45, 5 + far]);
+    }
+    expect(heard()).toEqual(["mousedown 0 at 45,14", "mouseup 0 at 45,14"]);
+  },
+);
 
 test("a finger's tap lets go of selected words, and presses nothing where nothing can be typed", async () => {
   const { term, screen, selected, heard, typing } = await tapped();

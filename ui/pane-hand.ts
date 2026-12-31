@@ -5,7 +5,7 @@
 // the word is done, so a shell would hear nothing of it before the space.
 
 import type { IDisposable, Terminal } from "@xterm/xterm";
-import { DRAG_PX } from "./pane-touch.js";
+import { DRAG_PX, SCROLLED } from "./pane-touch.js";
 
 /** A little under a browser's own long press. */
 export const HOLD_MS = 450;
@@ -235,6 +235,8 @@ export function typesByTap(
     pointermove: ({ clientX, clientY }: PointerEvent) => {
       if (from && Math.hypot(clientX - from.x, clientY - from.y) > TAP_PX) over();
     },
+    // However short: a row of small letters is less than a tap may drift.
+    [SCROLLED]: over,
     pointercancel: over,
     pointerup: ({ target, clientX, clientY }: PointerEvent) => {
       const taps = from !== undefined;

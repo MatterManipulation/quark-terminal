@@ -12,6 +12,8 @@ import type { IDisposable, Terminal } from "@xterm/xterm";
 
 /** How far a finger goes before a drag is the pane's: past a tap's jitter. */
 export const DRAG_PX = 8;
+/** Told on the pane's element as a drag scrolls a row or turns the wheel: its finger is no tap's. */
+export const SCROLLED = "terminal-scrolled";
 
 /** Scrolls `term` by the rows a one-finger drag on `element` covers, each
  * `rowHeight()` pixels tall. */
@@ -91,6 +93,7 @@ export function scrollsByTouch(
     if (turnsWheel()) turn(rows, at);
     else term.scrollLines(rows);
     rest -= rows * height;
+    element.dispatchEvent(new Event(SCROLLED));
   };
   element.addEventListener("touchstart", start, { passive: true });
   element.addEventListener("touchmove", move, { passive: false });
