@@ -524,7 +524,7 @@ test("an ended terminal has the way to start it again in the bar, and no keys", 
 });
 
 test("the card's edit and its denial each have a way back, and only a field pressed brings the keyboard", async () => {
-  const { of } = await open(
+  const { of, frame } = await open(
     viewOf({
       terminals: [row("tapi00", "api")],
       proposals: [
@@ -552,6 +552,48 @@ test("the card's edit and its denial each have a way back, and only a field pres
   expect(document.activeElement?.tagName).not.toBe("INPUT");
   await press("Cancel");
   expect(button("Run")).toBeDefined();
+  // Back is that way too, and stays on the terminal's page.
+  for (const way of ["Edit", "Deny…"]) {
+    await press(way);
+    expect(button("Cancel")).toBeDefined();
+    await act(async () => void frame.back());
+    expect(button("Cancel")).toBeUndefined();
+    expect(button("Run")).toBeDefined();
+    expect(frame.actions().dock?.label).not.toBe("New terminal");
+  }
+});
+
+test("Back closes a command's tools before it leaves the terminal", async () => {
+  const { frame, port } = await open(viewOf({ terminals: [row("tapi00", "api")] }), {
+    terminal: "tapi00",
+  });
+  // xterm.js draws a mark's cell only once it is laid out: the page has it at once.
+  const cell = document.createElement("div");
+  document.querySelector(".terminal-pane")?.append(cell);
+  vi.spyOn(term, "registerDecoration").mockReturnValue({
+    onRender: (draw: (element: HTMLElement) => void) => draw(cell),
+    dispose: () => {},
+  } as never);
+  port.on(terminalsService.pull, () => ({
+    kind: "snapshot" as const,
+    seq: 1,
+    cols: 20,
+    rows: 4,
+    data: "$ ls\r\n",
+    marks: [{ block: 1, at: "prompt" as const, offset: -1, x: 0 }],
+    blocks: [{ id: 1, cwd: "/", command: "ls", exit: 0 }],
+  }));
+  await act(async () => port.set(terminalsService.feed, { seq: 1, owner: null }, { id: "tapi00" }));
+  await act(async () => vi.waitFor(() => expect(button("ls")).toBeDefined()));
+  const tools = () => document.querySelector('[role="dialog"][aria-label="Command"]');
+  await press("ls");
+  expect(tools()).not.toBeNull();
+  await act(async () => expect(frame.back()).toBe("closed"));
+  expect(tools()).toBeNull();
+  expect(frame.actions().dock?.label).not.toBe("New terminal");
+  // Nothing is open over it now: Back leaves.
+  await act(async () => void frame.back());
+  expect(frame.actions().dock?.label).toBe("New terminal");
 });
 
 test("closing a terminal on its own page returns to the list, not to the next terminal", async () => {

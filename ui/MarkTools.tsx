@@ -2,11 +2,11 @@
 // Run again as icons at its end, then how it ended and who proposed it. It
 // shows while the pointer is on a mark or on it, and stays while focus is in
 // it. It sits above the command's line, or below it at the screen's top, so
-// it never covers what it is about, and goes on Escape, a press elsewhere, a
-// scroll, or its pane changing size.
+// it never covers what it is about, and goes on Escape, a phone's Back, a press
+// elsewhere, a scroll, or its pane changing size.
 
 import { useCall } from "@matter/sdk/window";
-import { Button, CopyButton, Tooltip } from "@matter/ui";
+import { Button, CopyButton, Tooltip, useEscapeToClose, useInHand } from "@matter/ui";
 import {
   type RefObject,
   useEffect,
@@ -48,6 +48,8 @@ export function MarkTools({
   const place = usePlace(ref, at, clear, onClose);
   useLeaving(ref, onClose);
   useDismiss(ref, onClose);
+  // Back closes them before it leaves the terminal.
+  useEscapeToClose(onClose, useInHand(), () => ref.current);
 
   // What a refusal said is said beside the tools; the kit's Copy says it couldn't copy.
   const copyOutput = async () => {

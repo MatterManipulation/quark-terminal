@@ -4,7 +4,14 @@
 // shell's prompt, and runs at the prompt and folder the card shows.
 
 import { useCall } from "@matter/sdk/window";
-import { Button, TextAreaField, TextField, useAsking, useInHand } from "@matter/ui";
+import {
+  Button,
+  TextAreaField,
+  TextField,
+  useAsking,
+  useEscapeToClose,
+  useInHand,
+} from "@matter/ui";
 import { useEffect, useRef, useState } from "react";
 import { commandProblem, deceptive, reveal } from "../src/dispatch.js";
 import type { ProposalView } from "../src/model.js";
@@ -110,6 +117,8 @@ export function ProposalCard({ proposal, rest, home, inCall, onAnswered }: CardP
   // It waits for the person's answer here: a page opened full size gives way to it.
   const [card, setCard] = useState<HTMLElement | null>(null);
   useAsking(card);
+  // Back leaves an edit or a denial, as Cancel does, before it leaves the page.
+  useEscapeToClose(answer.back, useInHand() && mode.mode !== "card", () => card);
   return (
     <section
       ref={setCard}
