@@ -272,8 +272,13 @@ export const pullSchema = Schema.Union([
 export type Pull = typeof pullSchema.Type;
 
 /** What a window reads of a terminal while a pane shows it: how far its
- * stream has gone, and the pane that sizes it, if one does. */
-export const feedSchema = Schema.Struct({ seq: natural, owner: Schema.NullOr(Schema.String) });
+ * stream has gone, the pane that sizes it, if one does, and the steps since
+ * the feed before, when little was printed since the last pause. */
+export const feedSchema = Schema.Struct({
+  seq: natural,
+  owner: Schema.NullOr(Schema.String),
+  steps: Schema.Array(stepSchema),
+});
 export type Feed = typeof feedSchema.Type;
 
 /** A folder as people read it: under their home as `~`. */

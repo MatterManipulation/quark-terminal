@@ -1,15 +1,17 @@
 // How a pane catches up with its terminal: the terminal's feed (a state Matter
 // keeps open while a pane in sight reads it) says how far its stream has gone,
 // and the pane pulls what it hasn't drawn, one answer at a time, each drawn
-// before the next is asked. A pane that was out of sight asks from the step it
-// drew, so nothing is lost or drawn twice. A pane that stops reading never
-// does so silently: a pull that failed, one refused, or a draw that threw is
-// said on the pane, which asks for the whole screen at the feed's next change
-// or when the person reads again.
+// before the next is asked. A few small steps come with the feed: a pane that
+// drew those before them draws them as an answer, and asks nothing. A pane
+// that was out of sight goes on from the step it drew, so nothing is lost or
+// drawn twice. A pane that stops reading never does so silently: a pull that
+// failed, one refused, or a draw that threw is said on the pane, which asks
+// for the whole screen at the feed's next change or when the person reads
+// again.
 
 import { type Ran, useCall } from "@matter/sdk/window";
 import { useEffect, useEffectEvent, useState } from "react";
-import type { Pull } from "../src/model.js";
+import type { Feed, Pull, Step } from "../src/model.js";
 import { terminalsService } from "../src/service.js";
 import type { PaneScreen } from "./pane-screen.js";
 
@@ -42,8 +44,9 @@ const couldNotDraw = (): Shown => ({
 const reachedBy = (answer: Pull) =>
   answer.kind === "snapshot" ? answer.seq : answer.steps.at(-1)?.seq;
 
-/** A pane's pulls: `want` the step its feed says the stream has reached, and
- * it pulls until an answer brings nothing or reaches that step; `want` with
+/** A pane's pulls: `want` the step its feed says the stream has reached, with
+ * the steps it carries, and it pulls until it is drawn to that step, or an
+ * answer brings nothing and no other step was wanted meanwhile; `want` with
  * no step (its feed unread, the pane out of sight) and it asks nothing after
  * the answer under way; `again` reads the whole screen anew, as the person
  * asks; `stop` once the pane leaves. */
@@ -54,6 +57,7 @@ export function catchUp<E extends Shown>(pane: {
 }) {
   const { ask, screen, heard } = pane;
   let wanted: number | undefined;
+  let carried: readonly Step[] = [];
   let pulling = false;
   let stopped = false;
   /** Stops reading, said on the pane; the next asks for the whole screen. */
@@ -61,11 +65,27 @@ export function catchUp<E extends Shown>(pane: {
     heard({ kind: "failed", problem, ...(cause === undefined ? {} : { cause }) });
     screen.startOver();
   };
+  /** What the feeds carried, as an answer, when it goes on from `from` with
+   * no step missing; else the pane asks. */
+  const goingOn = (from: number | undefined) => {
+    if (from === undefined) return undefined;
+    carried = carried.filter((step) => step.seq > from);
+    const whole = carried.length > 0 && carried.every((step, n) => step.seq === from + 1 + n);
+    if (!whole) return undefined;
+    const steps = carried;
+    // Answered once: a pane that can't draw them asks for the screen instead.
+    carried = [];
+    return { ok: true as const, value: { kind: "steps" as const, steps } };
+  };
   const pullToWanted = async () => {
     pulling = true;
     try {
       while (!stopped && wanted !== undefined) {
-        const answer = await ask(await screen.cursor());
+        const from = await screen.cursor();
+        // Said again, as when only who sizes the terminal changed.
+        if (from === wanted) return;
+        const asked = wanted;
+        const answer = goingOn(from) ?? (await ask(from));
         if (stopped) return;
         if (!answer.ok) {
           if (answer.problem) return stopsWith(answer.problem);
@@ -74,13 +94,17 @@ export function catchUp<E extends Shown>(pane: {
           if (answer.reason === "interrupted") continue;
           return stopsWith(STOPPED_READING);
         }
+        // Steps carried before a whole screen may be another run's.
+        if (answer.value.kind === "snapshot") carried = [];
         await screen.draw(answer.value);
         heard({ kind: "drawn", unavailable: screen.unavailable() });
-        // Caught up: nothing new, or drawn as far as the feed has said. A
-        // pane that must start over (`at` undefined) asks for the screen.
+        // Caught up: drawn as far as the feed has said, or nothing new, unless
+        // the feed moved while it was asked. A pane that must start over (`at`
+        // undefined) asks for the screen.
         const at = await screen.cursor();
         if (at === undefined) continue;
-        if (reachedBy(answer.value) === undefined || wanted === undefined || at >= wanted) return;
+        if (wanted === undefined || at >= wanted) return;
+        if (reachedBy(answer.value) === undefined && wanted === asked) return;
       }
     } catch (cause) {
       // A draw that threw: never swallowed.
@@ -90,8 +114,9 @@ export function catchUp<E extends Shown>(pane: {
     }
   };
   return {
-    want(seq: number | undefined) {
+    want(seq: number | undefined, steps: readonly Step[] = []) {
       wanted = seq;
+      carried = pulling ? [...carried, ...steps] : steps;
       if (seq !== undefined && !pulling) void pullToWanted();
     },
     again() {
@@ -114,7 +139,7 @@ export function catchUp<E extends Shown>(pane: {
 export function useCatchUp(
   id: string,
   screen: PaneScreen | undefined,
-  feed: { readonly seq: number } | undefined,
+  feed: Pick<Feed, "seq" | "steps"> | undefined,
   onHeard: (heard: Heard) => void,
 ) {
   const { run } = useCall(terminalsService.pull, { latest: true });
@@ -136,8 +161,9 @@ export function useCatchUp(
     return () => made.stop();
   }, [run, id, screen]);
   const seq = feed?.seq;
+  const steps = feed?.steps;
   useEffect(() => {
-    pane?.want(seq);
-  }, [pane, seq]);
+    pane?.want(seq, steps);
+  }, [pane, seq, steps]);
   return { again: () => pane?.again() };
 }
