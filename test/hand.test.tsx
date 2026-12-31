@@ -151,6 +151,8 @@ const button = (name: string) =>
 const panes = () =>
   [...document.querySelectorAll(".terminal-pane")].map((each) => each.getAttribute("aria-label"));
 const press = (name: string) => act(async () => button(name)?.click());
+/** A confirm takes no yes for its first 0.6 s on a phone: a second tap can't answer it. */
+const armed = () => act(() => new Promise<void>((done) => setTimeout(done, 700)));
 
 test("the list says each terminal's folder and what runs or waits there, with no buttons on its rows", async () => {
   const proposal: ProposalView = {
@@ -380,6 +382,7 @@ test("several lines from the keyboard at the prompt are asked about, and run onl
   await typed("echo a\necho b\n");
   expect(sent).toEqual([]);
   expect(document.querySelector(".terminal-paste-preview")?.textContent).toBe("echo a\necho b");
+  await armed();
   await press("Paste");
   // The last line's Enter is the person's.
   expect(sent).toEqual(["echo a\recho b"]);
@@ -396,6 +399,7 @@ test("a word the keyboard replaces with lines is taken back only by a yes", asyn
   expect(sent).toEqual(["ls", " -l"]);
   await typed("pwd\ncd", "insertReplacementText");
   expect(sent).toEqual(["ls", " -l"]);
+  await armed();
   await press("Paste");
   expect(sent).toEqual(["ls", " -l", "\x7f\x7f\x7f", "pwd\rcd"]);
 });
