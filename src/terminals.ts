@@ -32,6 +32,7 @@ import {
   type Held,
   hold,
   isOver,
+  keptWholeNext,
   namesBut,
   numbered,
   type Registry,
@@ -233,7 +234,8 @@ const restore = (registry: Registry) =>
       if (kept.kind === "screen") yield* one.terminal.print(kept.data);
       if (kept.kind === "too-large") yield* one.terminal.print(TOO_LARGE);
       if (kept.kind === "unreadable") yield* one.terminal.print(UNREADABLE);
-      yield* Ref.set(one.keptAt, (yield* SubscriptionRef.get(one.terminal.log)).seq);
+      const { seq } = yield* SubscriptionRef.get(one.terminal.log);
+      yield* Ref.set(one.keptAt, keptWholeNext(seq));
       yield* watched(registry, one);
     }
     yield* boundEnded(registry);

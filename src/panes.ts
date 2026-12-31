@@ -13,7 +13,7 @@ import * as SubscriptionRef from "effect/SubscriptionRef";
 import { since } from "./log.js";
 import type { Feed, Pull } from "./model.js";
 import { change, type Parts } from "./parts.js";
-import { marksOf, screenWithin } from "./screen.js";
+import { drawnWithin, marksOf, screenWithin } from "./screen.js";
 
 /** The least time between two changes of a feed: as fast as a pane draws,
  * so a stream of output is a change a frame, never one a chunk. */
@@ -68,18 +68,26 @@ export const feeding = <E>(parts: Parts, publish: (feed: Feed) => Effect.Effect<
     Stream.runForEach((feed) => Effect.andThen(publish(feed), Effect.sleep(FEED_PACE_MS))),
   );
 
-/** Its screen to send or keep, whole sequences only; undefined, and said on
- * its row, while it is too large to. */
+/** Its screen to send, whole sequences only; undefined while it is too large to. */
 export const screen = (parts: Parts) =>
-  Effect.gen(function* () {
-    const { twin } = parts;
-    const data = screenWithin(twin.serializer, twin.xterm.options.scrollback ?? 0);
-    const tooLarge = data === undefined;
-    yield* change(parts, (was) =>
+  Effect.suspend(() =>
+    fitting(parts, screenWithin(parts.twin.serializer, parts.twin.xterm.buffer.normal.baseY)),
+  );
+
+/** Its screen to keep, as `screen` is to send. */
+export const drawn = (parts: Parts) =>
+  Effect.suspend(() => fitting(parts, drawnWithin(parts.twin)));
+
+/** `data` of its screen, its row saying so while it is too large. */
+const fitting = <A>(parts: Parts, data: A | undefined) => {
+  const tooLarge = data === undefined;
+  return Effect.as(
+    change(parts, (was) =>
       was.screenTooLarge === tooLarge ? was : { ...was, screenTooLarge: tooLarge },
-    );
-    return data;
-  });
+    ),
+    data,
+  );
+};
 
 /** The whole screen as the twin holds it now, between writes. */
 const snapshot = (parts: Parts) =>

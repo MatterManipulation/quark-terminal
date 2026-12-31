@@ -41,6 +41,19 @@ export interface Twin {
   /** The start of a sequence the last write left unfinished, which a parser
    * starting from a snapshot reads first; empty in ground. */
   readonly unfinished: () => string;
+  /** Holds on to a line above the normal screen, in place of the last one. */
+  readonly settle: (line: number) => void;
+  /** Where that line is now. Undefined once any line down to it may not be as
+   * it was: dropped, cleared, reset, or drawn at another size. */
+  readonly settled: () => number | undefined;
+  /** Clears all but the cursor's line, history too. */
+  readonly clear: () => void;
+}
+
+/** What only xterm's core does: marks a line of the normal screen while a
+ * full-screen program shows its own, and makes another buffer as it resets. */
+interface Core {
+  readonly buffers: { readonly normal: { readonly addMarker: (line: number) => IMarker } };
 }
 
 interface Parsing extends Chunk {
@@ -72,6 +85,9 @@ function build(cols: number, rows: number, scrollback: number): Twin {
   xterm.loadAddon(new Unicode11Addon());
   xterm.unicode.activeVersion = "11";
   const sequence = new SequenceTracker();
+  const { buffers } = (xterm as unknown as { _core: Core })._core;
+  let last: { readonly marker: IMarker; readonly of: Core["buffers"]["normal"] } | undefined;
+  xterm.onResize(() => last?.marker.dispose());
   // The write being parsed: xterm calls back only while it parses one.
   let parsing: Parsing = { token: undefined, marks: [], answers: [], title: undefined };
   const met = (ident: number, data: string) => {
@@ -99,6 +115,17 @@ function build(cols: number, rows: number, scrollback: number): Twin {
     xterm,
     serializer,
     unfinished: () => sequence.unfinished,
+    settle: (line) => {
+      last?.marker.dispose();
+      last = { marker: buffers.normal.addMarker(line), of: buffers.normal };
+    },
+    settled: () =>
+      last && !last.marker.isDisposed && last.of === buffers.normal ? last.marker.line : undefined,
+    clear: () => {
+      // xterm leaves its marks where they were.
+      last?.marker.dispose();
+      xterm.clear();
+    },
     // Never left half done: the next write's marks would be read as this one's.
     write: (data, token) =>
       Effect.uninterruptible(

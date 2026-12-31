@@ -2,8 +2,18 @@
 // restarts still shows what it showed. A screen too large to keep is kept as
 // that, never left as an older one.
 
-import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import {
+  appendFile,
+  mkdir,
+  readdir,
+  readFile,
+  rename,
+  rm,
+  truncate,
+  writeFile,
+} from "node:fs/promises";
 import { join } from "node:path";
+import { StringDecoder } from "node:string_decoder";
 import { UnknownError } from "effect/Cause";
 import * as Effect from "effect/Effect";
 
@@ -18,8 +28,13 @@ export type Kept =
 export interface Screens {
   readonly read: (id: string) => Effect.Effect<Kept>;
   /** Keeps `screen` as `id`'s, or that it was too large to keep. Once begun
-   * it is finished: an interrupted caller waits for the file to be whole. */
-  readonly keep: (id: string, screen: string | undefined) => Effect.Effect<void>;
+   * it is finished: an interrupted caller waits for the file to be whole.
+   * Answers whether it was kept. */
+  readonly keep: (id: string, screen: string | undefined) => Effect.Effect<boolean>;
+  /** Puts `rest` after the first `bytes` of the screen kept as `id`'s, in place
+   * of all it held there; finished once begun too. Answers whether all of it
+   * was: a screen gone is never begun again with only this. */
+  readonly redraw: (id: string, bytes: number, rest: string) => Effect.Effect<boolean>;
   readonly remove: (id: string) => Effect.Effect<void>;
 }
 
@@ -40,10 +55,13 @@ export const openScreens = (folder: string): Effect.Effect<Screens> =>
         yield* Effect.promise(() => rm(join(folder, name), { force: true }));
     const unkept = (what: string) => (cause: unknown) =>
       Effect.logWarning(`A terminal's screen wasn't ${what}`, cause);
+    const notKept = Effect.catch((cause: unknown) => Effect.as(unkept("kept")(cause), false));
     return {
       read: (id) =>
         Effect.gen(function* (): Effect.fn.Return<Kept, UnknownError> {
-          const data = yield* file(() => readFile(screen(id), "utf8")).pipe(
+          const data = yield* file(() => readFile(screen(id))).pipe(
+            // A character cut by a crash as it was written is left out.
+            Effect.map((bytes) => new StringDecoder("utf8").write(bytes)),
             Effect.catch((error) =>
               (error.cause as NodeJS.ErrnoException).code === "ENOENT"
                 ? Effect.succeed(undefined)
@@ -67,12 +85,21 @@ export const openScreens = (folder: string): Effect.Effect<Screens> =>
           if (data === undefined) {
             yield* file(() => rm(screen(id), { force: true }));
             yield* file(() => writeFile(tooLarge(id), "", { mode: 0o600 }));
-            return;
+            return true;
           }
           yield* file(() => writeFile(`${screen(id)}.new`, data, { mode: 0o600 }));
           yield* file(() => rename(`${screen(id)}.new`, screen(id)));
           yield* file(() => rm(tooLarge(id), { force: true }));
-        }).pipe(Effect.catch(unkept("kept")), Effect.uninterruptible),
+          return true;
+        }).pipe(notKept, Effect.uninterruptible),
+      redraw: (id, bytes, rest) =>
+        Effect.gen(function* () {
+          // Cut first: that fails when the file is gone, and stopped between
+          // the two, what is left still reads.
+          yield* file(() => truncate(screen(id), bytes));
+          yield* file(() => appendFile(screen(id), rest));
+          return true;
+        }).pipe(notKept, Effect.uninterruptible),
       remove: (id) =>
         Effect.gen(function* () {
           yield* file(() => rm(screen(id), { force: true }));
