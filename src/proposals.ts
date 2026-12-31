@@ -451,10 +451,13 @@ export function answerOf(
 ): ProposeAnswer {
   const answer = ({ output, note }: Excerpt): ProposeAnswer => {
     const ran = { run, command };
-    // Reading is an allowed action of its own, which may be off.
-    const rest = note
-      ? { note: `${note} If reading is off, propose a command that prints only what you need.` }
-      : {};
+    // Reading is an allowed action of its own, which may be off; another
+    // command there would wait for one that still runs.
+    const instead =
+      finish === "waiting"
+        ? ""
+        : " If reading is off, propose a command that prints only what you need.";
+    const rest = note ? { note: `${note}${instead}` } : {};
     if (finish === "waiting") return { outcome: { kind: "running", ...ran, output, ...rest } };
     if (finish.kind === "unknown")
       return { outcome: { kind: "unknown", ...ran, ...(printed ? { output } : {}), ...rest } };

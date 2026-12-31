@@ -366,6 +366,17 @@ describe("an agent's answer, within what Matter lets through", () => {
     });
   });
 
+  test("one that still runs isn't told to propose another, which would wait behind it", () => {
+    const { outcome } = answerOf(input, "p1", "serve", "waiting", {
+      output: "a line\n".repeat(3_000),
+      truncated: false,
+    });
+    expect(outcome).toMatchObject({
+      kind: "running",
+      note: expect.stringMatching(/before: \d+\.$/),
+    });
+  });
+
   test("a read of a terminal answers half of what Matter lets through", () => {
     // More than that, and Claude Code hands its agent a file instead.
     const text = '"'.repeat(60_000);
