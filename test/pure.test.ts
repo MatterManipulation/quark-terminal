@@ -1,7 +1,7 @@
 import { QUARK_LIMITS } from "@matter/sdk";
 import * as Schema from "effect/Schema";
 import { describe, expect, test } from "vitest";
-import { agentFits, withinBudget } from "../src/budget.js";
+import { agentFits, fitted } from "../src/budget.js";
 import {
   type Binding,
   COMMAND_BYTES,
@@ -14,7 +14,7 @@ import {
 } from "../src/dispatch.js";
 import { folderName, numbered } from "../src/held.js";
 import { findLinks, safeUrl } from "../src/links.js";
-import { type ProposeAnswer, proposeInput } from "../src/model.js";
+import { type ProposeAnswer, proposeInput, SHOWN_LINES } from "../src/model.js";
 import { paletteOf } from "../src/palette.js";
 import { piecesOf } from "../src/pieces.js";
 import { answerOf } from "../src/proposals.js";
@@ -310,7 +310,7 @@ describe("an agent's answer, within what Matter lets through", () => {
       fits(answer);
       expect(outputOf(answer).length).toBeGreaterThan(2_000);
       expect(outputOf(answer).endsWith(`${output.slice(-10)}end`)).toBe(true);
-      expect(answer).toMatchObject({ outcome: { kind: "ran", truncated: true } });
+      expect(answer).toMatchObject({ outcome: { kind: "ran", note: expect.any(String) } });
     }
   });
 
@@ -350,11 +350,29 @@ describe("an agent's answer, within what Matter lets through", () => {
     });
   });
 
-  test("a read's answer, with no card, may use the whole of the agent's budget", () => {
+  test("a long output's answer says its exit first, and how to read the rest or do without", () => {
+    const lines = Array.from({ length: 3_000 }, (_, n) => `a line of output, number ${n + 1}`);
+    const { outcome } = answerOf(
+      input,
+      "p1",
+      "cat it",
+      { kind: "ended", exit: 2 },
+      { output: lines.join("\n"), truncated: false },
+    );
+    expect(Object.keys(outcome)).toEqual(["kind", "run", "command", "exit", "output", "note"]);
+    expect(outcome).toMatchObject({
+      output: lines.slice(-SHOWN_LINES).join("\n"),
+      note: "2,960 lines above left out: matter_terminal_read shows the lines holding some text with find, the page above with before: 40. If reading is off, propose a command that prints only what you need.",
+    });
+  });
+
+  test("a read of a terminal answers half of what Matter lets through", () => {
+    // More than that, and Claude Code hands its agent a file instead.
     const text = '"'.repeat(60_000);
-    const answer = withinBudget(text, (shown, cut) => ({ text: shown, cut }), agentFits);
-    expect(agentBytes(answer, false)).toBeLessThanOrEqual(QUARK_LIMITS.agentResultBytes);
-    expect(answer.text.length).toBeGreaterThan(25_000);
+    const answer = fitted(text.length, (start) => ({ text: text.slice(start) }), agentFits);
+    const bytes = agentBytes(answer, false);
+    expect(bytes).toBeLessThanOrEqual(QUARK_LIMITS.agentResultBytes / 2);
+    expect(bytes).toBeGreaterThan(QUARK_LIMITS.agentResultBytes / 2 - 10);
   });
 });
 

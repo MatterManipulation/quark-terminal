@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- An agent reads the end of a long output, is told what was left out and finds the lines it needs, so it asks you to run a command again less often. It also sees which commands ran in a terminal it may read.
 - A terminal running PowerShell 7.3 or later takes your commands: it printed a new prompt over and over and took none. Each command you type is a block with its output and status, as in the other shells.
 - A command you let an agent run no longer has its card over its output at the prompt while it runs; the card in the conversation shows that it runs, with its last lines.
 - With Terminal on more than one computer, the sidebar lists each computer's terminals under its name, with a **+** that opens a new terminal there. A computer that can't be reached keeps its terminals listed, dimmed. With one computer nothing changes.

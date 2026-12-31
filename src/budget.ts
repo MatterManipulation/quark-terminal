@@ -10,8 +10,11 @@ export function fitted<T>(
   make: (start: number) => T,
   fits: (answer: T) => boolean,
 ): T {
+  // Whole, it says nothing of what is left out: it may fit where less doesn't.
+  const whole = make(0);
+  if (fits(whole)) return whole;
   // Leaving out more of the start never makes an answer longer.
-  let low = 0;
+  let low = Math.min(1, count);
   let high = count;
   while (low < high) {
     const middle = Math.floor((low + high) / 2);
@@ -40,11 +43,15 @@ export function withinBudget<T>(
   );
 }
 
+/** The most a read answers: past some 50,000 characters Claude Code hands its
+ * agent a file, and the first 2 KB of the answer. */
+const READ_BYTES = QUARK_LIMITS.agentResultBytes / 2;
+
 const utf8 = (value: unknown) => Buffer.byteLength(JSON.stringify(value));
-/** Whether a tool's answer is within what Matter lets an agent read: its
- * text, and the rest as JSON, as Matter measures it. */
+/** Whether a read's answer is within that: its text, and the rest as JSON,
+ * as Matter measures it. */
 export const agentFits = (answer: unknown) =>
-  utf8(answer) + utf8({ type: "text", text: "" }) + utf8({}) <= QUARK_LIMITS.agentResultBytes;
+  utf8(answer) + utf8({ type: "text", text: "" }) + utf8({}) <= READ_BYTES;
 /** Whether a card tool's answer is: the agent reads its structured copy too,
  * and the card under the call keeps `input` and it only within its own limit. */
 export const cardFits = (input: unknown) => (answer: unknown) =>

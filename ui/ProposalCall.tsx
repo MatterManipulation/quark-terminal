@@ -8,13 +8,10 @@ import type { CardPropsOf } from "@matter/sdk/window";
 import { useLive, useRead } from "@matter/sdk/window";
 import { StatusDot, useWindowInSight, Working } from "@matter/ui";
 import { useLayoutEffect, useRef } from "react";
-import type { ProposalView, ProposeAnswer } from "../src/model.js";
+import { type ProposalView, type ProposeAnswer, SHOWN_LINES } from "../src/model.js";
 import { terminalsService } from "../src/service.js";
 import { Command, ProposalCard } from "./ProposalCard.js";
 import type { views } from "./views.js";
-
-/** The most of a command's output the card shows, from its end. */
-const SHOWN_LINES = 40;
 
 const tail = (output: string) => {
   const lines = output.split("\n");

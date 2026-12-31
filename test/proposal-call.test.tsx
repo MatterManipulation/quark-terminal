@@ -4,6 +4,7 @@
 // call; while its command runs, what it has printed; then the answer.
 
 import { testWindowPort } from "@matter/testing";
+import * as Schema from "effect/Schema";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, test } from "vitest";
@@ -146,6 +147,21 @@ test("the answer draws in its place, and it stops following", async () => {
   expect(host?.querySelector(".terminal-call-outcome")?.textContent).toBe("Ran in api");
   expect(host?.querySelector(".terminal-call-output")?.textContent).toBe("PASS\n2 passed");
   expect(terminal.followingTail()).toEqual([]);
+});
+
+test("an answer kept from when it said `truncated` still draws, its last 40 lines", async () => {
+  const output = Array.from({ length: 60 }, (_, n) => `line ${n + 1}`).join("\n");
+  const kept = {
+    outcome: { kind: "ran", run: "p1", command: "npm test", output, truncated: true, exit: 0 },
+  };
+  // Strictly, as Matter parses what a conversation keeps of a card.
+  const parse = Schema.decodeUnknownSync(views.proposal.card.result, { onExcessProperty: "error" });
+  const terminal = portOf();
+  drawCard(terminal.run, parse(kept));
+  await terminal.sendView(viewWith([]));
+  const shown = host?.querySelector(".terminal-call-output")?.textContent?.split("\n");
+  expect(shown).toHaveLength(40);
+  expect(shown?.at(-1)).toBe("line 60");
 });
 
 test("with no result and no proposal of its call, it draws nothing", async () => {
