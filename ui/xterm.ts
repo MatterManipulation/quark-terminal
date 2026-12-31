@@ -55,6 +55,24 @@ function answerNothing(term: Terminal) {
   swallowMarks(parser);
 }
 
+/** Opens `term` in `element` with its columns as wide as its letters. xterm.js
+ * measures a letter on a canvas, which Android's font size leaves as it is
+ * while the page's text grows or shrinks by it. Where the page draws another
+ * size than asked, xterm.js finds no canvas, and so measures in the page. */
+function openAsDrawn(term: Terminal, element: HTMLElement, fontSize: number) {
+  element.style.fontSize = `${fontSize}px`;
+  const drawn = Number.parseFloat(getComputedStyle(element).fontSize);
+  element.style.fontSize = "";
+  if (drawn === fontSize) return term.open(element);
+  const canvas = globalThis.OffscreenCanvas;
+  Object.assign(globalThis, { OffscreenCanvas: undefined });
+  try {
+    term.open(element);
+  } finally {
+    globalThis.OffscreenCanvas = canvas;
+  }
+}
+
 /** Keeps xterm.js's hidden input at the cursor. It goes there itself as what
  * is written moves the cursor, but not as a resize does: left where the cursor
  * was, under a phone's keyboard, the next key has the browser scroll the pane
@@ -111,7 +129,7 @@ export function draw(
   const search = new SearchAddon();
   term.loadAddon(search);
   answerNothing(term);
-  term.open(element);
+  openAsDrawn(term, element, settings.fontSize);
   keepInputAtCursor(term);
   // Matter's palette leaves its own keys (Ctrl+K off macOS) to the shell
   // while a terminal has focus.
