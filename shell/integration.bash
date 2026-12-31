@@ -119,7 +119,6 @@ __mt_precmd_last() {
 # keeps it, or the command itself when history kept none (a line starting
 # with a space, history off).
 __mt_preexec() {
-  ((__mt_at_prompt)) || return 0
   # Completion, and functions bound to keys (the dispatch key's own), run at the prompt.
   [[ -z ${COMP_LINE-} && -z ${READLINE_POINT+x} ]] || return 0
   case $BASH_COMMAND in __mt_precmd_*) return 0 ;; esac
@@ -148,7 +147,9 @@ else
 $PROMPT_COMMAND}
 __mt_precmd_last"
 fi
-trap '__mt_preexec' DEBUG
+# Run before every command of a loop too: once off the prompt it must cost
+# next to nothing, so it asks that itself, not a function.
+trap '[[ $__mt_at_prompt == 0 ]] || __mt_preexec' DEBUG
 
 __mt_dispatches=0
 # Terminal dispatches a command by writing it to a file of this run's own and
