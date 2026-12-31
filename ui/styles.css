@@ -295,6 +295,12 @@
 [data-hand] :scope .terminal-screen {
   overflow: clip;
 }
+/* The keyboard's hidden field, at the cursor, is under no finger: Android's long
+ * press takes the nearest field, and would bring the keyboard, which lets go of
+ * the word held, and lay its caret's handle over the tools. */
+[data-hand] :scope .xterm-helper-textarea {
+  pointer-events: none;
+}
 /* In a split, the pane the keys go to is the one drawn fully. */
 .terminal-split .terminal-pane:not(.focused) .terminal-screen {
   opacity: 0.82;
