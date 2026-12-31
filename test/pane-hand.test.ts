@@ -122,6 +122,35 @@ test("a finger that moves first, or is lifted sooner, selects nothing", async ()
   expect(held).not.toHaveBeenCalled();
 });
 
+test("a hold keeps the focus, and so the keyboard, that was there as the finger came down, and only while it holds", async () => {
+  const { term, element, selected } = await pane("one two three");
+  const field = element.appendChild(document.createElement("textarea"));
+  Object.defineProperty(term, "textarea", { value: field });
+  vi.spyOn(term, "focus").mockImplementation(() => field.focus());
+  document.body.append(element);
+  selectsByHold(element, term, () => {});
+  const typing = () => document.activeElement === field;
+  field.focus();
+  touch(element, "touchstart", [45, 5]);
+  vi.advanceTimersByTime(HOLD_MS);
+  // The browser's own long press takes it.
+  field.blur();
+  expect(typing()).toBe(true);
+  touch(element, "touchmove", [95, 5]);
+  expect(selected()).toEqual([4, 0, 6]);
+  touch(element, "touchend", [95, 5]);
+  // The person puts the keyboard away.
+  field.blur();
+  expect(typing()).toBe(false);
+  // A hold without the keyboard brings none.
+  touch(element, "touchstart", [45, 5]);
+  vi.advanceTimersByTime(HOLD_MS);
+  field.focus();
+  field.blur();
+  expect(typing()).toBe(false);
+  element.remove();
+});
+
 test("a tap goes to the terminal where it can be typed at; elsewhere, or over a selection, it doesn't", async () => {
   const { term, element, screen, selected } = await pane("one two");
   let types = true;

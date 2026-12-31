@@ -98,6 +98,8 @@ export function selectsByHold(
   /** The word held first, kept whole as the selection grows either way. */
   let word: readonly [number, number] | undefined;
   let at: Cell | undefined;
+  /** The terminal had the focus, and so the keyboard, as the finger came down. */
+  let typing = false;
   const say = () => {
     const box = screenOf(element);
     const row = (box?.height ?? 0) / term.rows;
@@ -132,6 +134,7 @@ export function selectsByHold(
       if (!finger || second) return;
       const { clientX: x, clientY: y } = finger;
       from = { x, y };
+      typing = document.activeElement === term.textarea;
       timer = setTimeout(() => {
         at = cellAt(element, term, x, y);
         word = at && wordAt(term, at);
@@ -175,6 +178,11 @@ export function selectsByHold(
     // The browser's own long press, at about the same time: xterm.js would
     // take the focus at it, and so bring the keyboard.
     contextmenu: mine,
+    // And Android's takes the focus away: the keyboard would close, and the
+    // pane, resized, let go of the word.
+    focusout: () => {
+      if (at && typing) term.focus();
+    },
   });
   return {
     dispose: () => {
