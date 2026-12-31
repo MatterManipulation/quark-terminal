@@ -289,6 +289,12 @@
   min-height: 0;
   overflow: hidden;
 }
+/* Cut, and never scrolled: a key typed before the pane has its size over the
+ * keyboard would have the browser scroll it to the cursor's old row, clear out
+ * of sight, where a pane stops drawing. */
+[data-hand] :scope .terminal-screen {
+  overflow: clip;
+}
 /* In a split, the pane the keys go to is the one drawn fully. */
 .terminal-split .terminal-pane:not(.focused) .terminal-screen {
   opacity: 0.82;

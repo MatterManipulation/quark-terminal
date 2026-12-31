@@ -55,6 +55,24 @@ function answerNothing(term: Terminal) {
   swallowMarks(parser);
 }
 
+/** Keeps xterm.js's hidden input at the cursor. It goes there itself as what
+ * is written moves the cursor, but not as a resize does: left where the cursor
+ * was, under a phone's keyboard, the next key has the browser scroll the pane
+ * to it and the text out of sight. */
+function keepInputAtCursor(term: Terminal) {
+  const input = term.textarea;
+  const screen = term.element?.querySelector<HTMLElement>(".xterm-screen");
+  if (!input || !screen) return;
+  term.onRender(() => {
+    const { cursorX, cursorY } = term.buffer.active;
+    // The size xterm.js gave its screen, read without a layout.
+    const { width, height } = screen.style;
+    const column = Math.min(cursorX, term.cols - 1);
+    input.style.left = `${(column * Number.parseFloat(width)) / term.cols}px`;
+    input.style.top = `${(cursorY * Number.parseFloat(height)) / term.rows}px`;
+  });
+}
+
 /** The contrast every foreground is nudged to on what it is drawn on, as
  * programs tuned for another theme would otherwise fade: off when the person
  * keeps programs' exact colours. */
@@ -94,6 +112,7 @@ export function draw(
   term.loadAddon(search);
   answerNothing(term);
   term.open(element);
+  keepInputAtCursor(term);
   // Matter's palette leaves its own keys (Ctrl+K off macOS) to the shell
   // while a terminal has focus.
   term.textarea?.setAttribute("data-matter-keeps-keys", "");
