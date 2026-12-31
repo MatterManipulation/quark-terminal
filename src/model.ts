@@ -67,6 +67,10 @@ export const proposeInput = Schema.Struct({
   why: Schema.String.check(Schema.isMaxCodePoints(200))
     .check(Schema.makeFilter((why) => why.trim().length > 0))
     .annotate({ description: "One line the person reads: why you want it run." }),
+  stays: Schema.optionalKey(Schema.Boolean).annotate({
+    description:
+      "For a server or watcher: answers after 20 s with what it printed, and it runs on.",
+  }),
 });
 export type ProposeInput = typeof proposeInput.Type;
 
@@ -96,6 +100,8 @@ export type ProposeAnswer = typeof proposeResult.Type;
 /** How long a proposal's call waits on its command once it runs, before
  * answering with its run to read later. */
 export const RUN_WAIT_MS = 30 * 60_000;
+/** The same for one that `stays`: it isn't meant to end. */
+export const STAYS_WAIT_MS = 20_000;
 /** How long a proposal's call has, the person's time on its card included. */
 export const PROPOSE_CALL_MS = 60 * 60_000;
 /** How long before its call's end a proposal answers `running` at the latest. */
