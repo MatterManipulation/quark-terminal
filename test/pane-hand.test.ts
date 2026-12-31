@@ -169,6 +169,80 @@ test("a tap goes to the terminal where it can be typed at; elsewhere, or over a 
   expect(heard).toHaveBeenCalledTimes(1);
 });
 
+/** What xterm.js hears of a finger on the screen: the mouse's presses, each with where it is. */
+const tapped = async (text = "one two") => {
+  const made = await pane(text);
+  const { term, element, screen, selected } = made;
+  let types = true;
+  selectsByHold(element, term, () => {});
+  typesByTap(element, term, () => types);
+  const heard: string[] = [];
+  for (const type of ["mousedown", "mouseup"])
+    screen.addEventListener(type, (event) => {
+      const { button, clientX, clientY } = event as MouseEvent;
+      heard.push(`${type} ${button} at ${clientX},${clientY}`);
+    });
+  return {
+    term,
+    screen,
+    selected,
+    /** What came since it was asked last. */
+    heard: () => heard.splice(0),
+    typing: (now: boolean) => {
+      types = now;
+    },
+  };
+};
+
+test("a finger's tap presses at its end, by itself, and no mouse's press follows", async () => {
+  const { screen, heard } = await tapped();
+  touch(screen, "touchstart", [45, 5]);
+  touch(screen, "touchmove", [48, 7]);
+  expect(heard()).toEqual([]);
+  expect(touch(screen, "touchend", [48, 7]).defaultPrevented).toBe(true);
+  // The release too: a program that follows the mouse waits for it.
+  expect(heard()).toEqual(["mousedown 0 at 48,7", "mouseup 0 at 48,7"]);
+});
+
+test("a finger's tap lets go of selected words, and presses nothing where nothing can be typed", async () => {
+  const { term, screen, selected, heard, typing } = await tapped();
+  const tap = () => {
+    touch(screen, "touchstart", [45, 5]);
+    return touch(screen, "touchend", [45, 5]).defaultPrevented;
+  };
+  term.select(0, 0, 3);
+  expect(tap()).toBe(true);
+  expect([selected(), heard().includes("mousedown 0 at 45,5")]).toEqual([undefined, false]);
+  typing(false);
+  expect(tap()).toBe(true);
+  expect(heard().includes("mousedown 0 at 45,5")).toBe(false);
+});
+
+test("a finger that goes further, holds, has a second beside it, is taken away or is on a mark or the scroll bar is no tap", async () => {
+  const { screen, heard } = await tapped();
+  touch(screen, "touchstart", [45, 5]);
+  touch(screen, "touchmove", [45, 30]);
+  touch(screen, "touchmove", [45, 5]);
+  expect(touch(screen, "touchend", [45, 5]).defaultPrevented).toBe(false);
+  touch(screen, "touchstart", [45, 5]);
+  vi.advanceTimersByTime(HOLD_MS);
+  touch(screen, "touchend", [45, 5]);
+  touch(screen, "touchstart", [45, 5]);
+  touch(screen, "touchstart", [45, 5], [95, 5]);
+  touch(screen, "touchend", [45, 5]);
+  touch(screen, "touchstart", [45, 5]);
+  touch(screen, "touchcancel", [45, 5]);
+  touch(screen, "touchend", [45, 5]);
+  // A mark's click is the browser's, and xterm.js's scroll bar answers for itself.
+  for (const part of ["terminal-mark", "scrollbar"]) {
+    const own = screen.appendChild(document.createElement("div"));
+    own.className = part;
+    touch(own, "touchstart", [5, 5]);
+    expect(touch(own, "touchend", [5, 5]).defaultPrevented).toBe(false);
+  }
+  expect(heard()).toEqual([]);
+});
+
 test("two fingers size the words by how far they go apart, and scroll nothing", async () => {
   const { element } = await pane("");
   const sizes: number[] = [];

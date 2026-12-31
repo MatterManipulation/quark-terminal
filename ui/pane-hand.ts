@@ -197,15 +197,45 @@ const select = (term: Terminal, from: number, to: number) =>
 
 /** A tap is where a terminal is typed at: xterm.js takes the focus at a mouse
  * press, which brings the keyboard. Not where nothing can be typed (`types`),
- * nor on a command's mark; and where words are selected, a tap lets go of them. */
+ * nor on a command's mark; and where words are selected, a tap lets go of them.
+ *
+ * A finger's tap presses here, as it lifts, in place of the browser: an iPhone
+ * leaves that press out when the page changes under the finger, as it does with
+ * xterm.js's scroll bar, which shows at the touch. */
 export function typesByTap(
   element: HTMLElement,
   term: Terminal,
   types: () => boolean,
 ): IDisposable {
+  const isOn = ({ target }: Event, parts: string) =>
+    target instanceof Element && target.closest(parts) !== null;
+  /** Where the finger came down, while it may still be a tap; a hold keeps its end to itself. */
+  let from: { x: number; y: number } | undefined;
   return listening(element, {
+    touchstart: (event: TouchEvent) => {
+      const [finger, second] = event.touches;
+      const taps = finger && !second && !isOn(event, ".terminal-mark, .scrollbar");
+      from = taps ? { x: finger.clientX, y: finger.clientY } : undefined;
+    },
+    touchmove: ({ touches: [finger] }: TouchEvent) => {
+      if (!finger || !from) return;
+      const gone = Math.hypot(finger.clientX - from.x, finger.clientY - from.y) > DRAG_PX;
+      if (gone) from = undefined;
+    },
+    touchcancel: () => {
+      from = undefined;
+    },
+    touchend: (event: TouchEvent) => {
+      const [finger] = event.changedTouches;
+      if (!from || !finger || !event.cancelable) return;
+      event.preventDefault();
+      const { clientX, clientY } = finger;
+      const press = { bubbles: true, cancelable: true, detail: 1, clientX, clientY };
+      for (const type of ["mousedown", "mouseup"])
+        event.target?.dispatchEvent(new MouseEvent(type, press));
+    },
     mousedown: (event: MouseEvent) => {
-      const onMark = event.target instanceof Element && event.target.closest(".terminal-mark");
+      const onMark = isOn(event, ".terminal-mark");
       if (!onMark && types() && !term.hasSelection()) return letGo(term);
       event.stopPropagation();
       if (onMark) return;
