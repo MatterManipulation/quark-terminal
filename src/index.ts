@@ -198,7 +198,7 @@ const forTheList = ({ machine, terminals, view }: Running) =>
       const terminal = yield* terminals.need(id);
       const row = (yield* view.get).terminals.find((each) => each.id === id);
       if (!row) return yield* new TerminalNotFound();
-      return yield* nameTerminal(row, yield* SubscriptionRef.get(terminal.log));
+      return yield* nameTerminal(row, (yield* SubscriptionRef.get(terminal.state)).blocks);
     }),
     arrange: ({ change }) => terminals.arrange(change),
   }) satisfies Serves<
