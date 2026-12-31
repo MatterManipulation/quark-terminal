@@ -4,7 +4,7 @@
 
 import { QUARK_LIMITS } from "@matter/sdk";
 import type { SerializeAddon } from "@xterm/addon-serialize";
-import type { IBuffer, IMarker } from "@xterm/headless";
+import type { IBuffer, IMarker, Terminal as Xterm } from "@xterm/headless";
 import type { Agent, BlockInfo, MarkAt } from "./model.js";
 
 /** The most a kept or sent screen holds, as JSON, so within as many
@@ -52,6 +52,20 @@ export function screenWithin(serializer: SerializeAddon, scrollback: number): st
     if (jsonBytes(data) <= SCREEN_BYTES) return data;
     if (kept === 0) return undefined;
   }
+}
+
+/** Where a full-screen program's screen starts in a serialized one. */
+const ALTERNATE = "\x1b[?1049h";
+
+/** `data`, serialized from `xterm`, with each screen's cursor put where it is:
+ * the serializer's own way back from a full last row ends a column short. Just
+ * past a full row it is left as it is: no sequence names that place. */
+export function withCursors(data: string, { buffer, cols }: Xterm): string {
+  const placed = ({ cursorX, cursorY }: IBuffer) =>
+    cursorX < cols ? `\x1b[${cursorY + 1};${cursorX + 1}H` : "";
+  const { active, normal } = buffer;
+  if (active.type === "normal") return data + placed(active);
+  return data.replace(ALTERNATE, placed(normal) + ALTERNATE) + placed(active);
 }
 
 /** The newest commands and their marks, as many as fit beside a screen, each
