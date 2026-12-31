@@ -697,7 +697,6 @@ test("a pane drawn past its feed's step, then out of sight, asks nothing more", 
           client={testClient()}
           focused={false}
           home="/Users/sam"
-          symbols=""
           findRequest={0}
           onFocus={() => {}}
           onRestart={() => {}}
@@ -740,7 +739,6 @@ test("Start again from the pane leaves the focus in the terminal once its shell 
         client={{} as never}
         focused={false}
         home="/Users/sam"
-        symbols=""
         findRequest={0}
         onFocus={() => {}}
         onRestart={() => {}}
@@ -786,7 +784,6 @@ const viewOf = (terminals: readonly TerminalRow[]): TerminalsView => ({
   tabs: terminals.map((each) => ({ terminal: each.id })),
   proposals: [],
   home: "/Users/sam",
-  symbols: "",
   shells: [],
 });
 
@@ -1125,7 +1122,6 @@ const paneShown = (terminal: ReturnType<typeof portOf>) =>
         client={testClient()}
         focused={false}
         home="/Users/sam"
-        symbols=""
         findRequest={0}
         onFocus={() => {}}
         onRestart={() => {}}

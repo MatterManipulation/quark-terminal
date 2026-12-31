@@ -33,7 +33,7 @@
     "shell/integration.bash",
     "shell/integration.fish",
     "shell/integration.ps1",
-    "fonts/SymbolsNerdFontMono-Regular.ttf",
+    "fonts/SymbolsNerdFontMono-Regular.woff2",
     "fonts/SymbolsNerdFont-LICENSE.txt",
     "fonts/SymbolsNerdFont-OFL-1.1.txt",
     "fonts/SymbolsNerdFont-Apache-2.0.txt",

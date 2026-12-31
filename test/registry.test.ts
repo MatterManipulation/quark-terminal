@@ -36,7 +36,6 @@ const startedOn = (script: Script) =>
       home,
       login: "/bin/zsh",
       shells: [{ program: "/bin/zsh", login: true }],
-      symbols: "",
       launch: launchIn(home),
     });
     const processes = Layer.succeed(Processes, scriptedProcesses(script));
