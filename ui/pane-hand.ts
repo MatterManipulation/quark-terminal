@@ -9,6 +9,9 @@ import { DRAG_PX } from "./pane-touch.js";
 
 /** A little under a browser's own long press. */
 export const HOLD_MS = 450;
+/** How far a tap's finger may drift, as Chromium has it: further than a drag's
+ * first step, or a tap between the two would do nothing. */
+const TAP_PX = 15;
 /** How often a line comes while a selection is drawn past the pane's edge. */
 export const EDGE_MS = 50;
 
@@ -199,9 +202,10 @@ const select = (term: Terminal, from: number, to: number) =>
  * press, which brings the keyboard. Not where nothing can be typed (`types`),
  * nor on a command's mark; and where words are selected, a tap lets go of them.
  *
- * A finger's tap presses here, as it lifts, in place of the browser: an iPhone
- * leaves that press out when the page changes under the finger, as it does with
- * xterm.js's scroll bar, which shows at the touch. */
+ * A finger's tap presses here, in place of the browser: an iPhone leaves that
+ * press out when the page changes under the finger, as it does with xterm.js's
+ * scroll bar, which shows at the touch. It presses as the finger lifts: a focus
+ * given once the touch's end is prevented brings no keyboard there. */
 export function typesByTap(
   element: HTMLElement,
   term: Terminal,
@@ -209,30 +213,36 @@ export function typesByTap(
 ): IDisposable {
   const isOn = ({ target }: Event, parts: string) =>
     target instanceof Element && target.closest(parts) !== null;
-  /** Where the finger came down, while it may still be a tap; a hold keeps its end to itself. */
+  /** Where the finger came down, while it may still be a tap. */
   let from: { x: number; y: number } | undefined;
+  let hold: ReturnType<typeof setTimeout> | undefined;
+  const over = () => {
+    clearTimeout(hold);
+    from = undefined;
+  };
   return listening(element, {
-    touchstart: (event: TouchEvent) => {
-      const [finger, second] = event.touches;
-      const taps = finger && !second && !isOn(event, ".terminal-mark, .scrollbar");
-      from = taps ? { x: finger.clientX, y: finger.clientY } : undefined;
-    },
-    touchmove: ({ touches: [finger] }: TouchEvent) => {
-      if (!finger || !from) return;
-      const gone = Math.hypot(finger.clientX - from.x, finger.clientY - from.y) > DRAG_PX;
-      if (gone) from = undefined;
-    },
-    touchcancel: () => {
-      from = undefined;
-    },
-    touchend: (event: TouchEvent) => {
-      const [finger] = event.changedTouches;
-      if (!from || !finger || !event.cancelable) return;
+    pointerdown: (event: PointerEvent) => {
+      over();
+      const { pointerType, isPrimary, clientX: x, clientY: y } = event;
+      if (pointerType !== "touch" || !isPrimary || isOn(event, ".terminal-mark, .scrollbar"))
+        return;
+      // The browser's own press doesn't follow, and Matter's page leaves the tap to the pane.
       event.preventDefault();
-      const { clientX, clientY } = finger;
+      from = { x, y };
+      // The finger lifts before its touch ends, where a hold says it was one.
+      hold = setTimeout(over, HOLD_MS);
+    },
+    pointermove: ({ clientX, clientY }: PointerEvent) => {
+      if (from && Math.hypot(clientX - from.x, clientY - from.y) > TAP_PX) over();
+    },
+    pointercancel: over,
+    pointerup: ({ target, clientX, clientY }: PointerEvent) => {
+      const taps = from !== undefined;
+      over();
+      if (!taps) return;
       const press = { bubbles: true, cancelable: true, detail: 1, clientX, clientY };
       for (const type of ["mousedown", "mouseup"])
-        event.target?.dispatchEvent(new MouseEvent(type, press));
+        target?.dispatchEvent(new MouseEvent(type, press));
     },
     mousedown: (event: MouseEvent) => {
       const onMark = isOn(event, ".terminal-mark");
@@ -246,7 +256,8 @@ export function typesByTap(
 }
 
 /** A keyboard the person put away left the focus where it was, and a focus
- * already there brings none back. */
+ * already there brings none back. One that is up stays, as long as the focus is
+ * given again at once: any later, an iPhone's goes and comes back. */
 const letGo = (term: Terminal) => {
   if (document.activeElement === term.textarea) term.blur();
 };

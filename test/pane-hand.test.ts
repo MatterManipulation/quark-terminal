@@ -194,21 +194,64 @@ const tapped = async (text = "one two") => {
   };
 };
 
-test("a finger's tap presses at its end, by itself, and no mouse's press follows", async () => {
+/** A finger on `on`, told as a browser tells it: each pointer's event, then its touch's. */
+const fingerOn = (on: HTMLElement) => {
+  const tell = (type: string, [clientX, clientY]: Point, more: PointerEventInit = {}) => {
+    const init = { bubbles: true, cancelable: true, pointerType: "touch", isPrimary: true };
+    const event = new PointerEvent(type, { ...init, clientX, clientY, ...more });
+    on.dispatchEvent(event);
+    return event;
+  };
+  return {
+    tell,
+    /** Answers whether the browser's own mouse's press is kept from following. */
+    down: (at: Point) => {
+      const { defaultPrevented } = tell("pointerdown", at);
+      touch(on, "touchstart", at);
+      return defaultPrevented;
+    },
+    move: (at: Point) => {
+      tell("pointermove", at);
+      touch(on, "touchmove", at);
+    },
+    lifts: (at: Point) => void tell("pointerup", at),
+    /** Answers whether the touch's end was prevented. */
+    ends: (at: Point) => touch(on, "touchend", at).defaultPrevented,
+  };
+};
+
+test("a finger's tap presses as it lifts, before its touch ends, and no mouse's press follows", async () => {
   const { screen, heard } = await tapped();
-  touch(screen, "touchstart", [45, 5]);
-  touch(screen, "touchmove", [48, 7]);
+  const { down, move, lifts, ends } = fingerOn(screen);
+  expect(down([45, 5])).toBe(true);
+  move([48, 7]);
   expect(heard()).toEqual([]);
-  expect(touch(screen, "touchend", [48, 7]).defaultPrevented).toBe(true);
+  lifts([48, 7]);
   // The release too: a program that follows the mouse waits for it.
   expect(heard()).toEqual(["mousedown 0 at 48,7", "mouseup 0 at 48,7"]);
+  // An iPhone brings no keyboard to a focus given once its touch's end is prevented.
+  expect(ends([48, 7])).toBe(false);
+  expect(heard()).toEqual([]);
+});
+
+test("a finger's tap may drift as far as a browser lets one, and no further", async () => {
+  const { screen, heard } = await tapped();
+  const { down, move, lifts } = fingerOn(screen);
+  for (const far of [15, 16]) {
+    down([45, 5]);
+    move([45 + far, 5]);
+    lifts([45 + far, 5]);
+  }
+  expect(heard()).toEqual(["mousedown 0 at 60,5", "mouseup 0 at 60,5"]);
 });
 
 test("a finger's tap lets go of selected words, and presses nothing where nothing can be typed", async () => {
   const { term, screen, selected, heard, typing } = await tapped();
+  const { down, lifts } = fingerOn(screen);
   const tap = () => {
-    touch(screen, "touchstart", [45, 5]);
-    return touch(screen, "touchend", [45, 5]).defaultPrevented;
+    const own = down([45, 5]);
+    lifts([45, 5]);
+    return own;
   };
   term.select(0, 0, 3);
   expect(tap()).toBe(true);
@@ -218,28 +261,41 @@ test("a finger's tap lets go of selected words, and presses nothing where nothin
   expect(heard().includes("mousedown 0 at 45,5")).toBe(false);
 });
 
-test("a finger that goes further, holds, has a second beside it, is taken away or is on a mark or the scroll bar is no tap", async () => {
-  const { screen, heard } = await tapped();
-  touch(screen, "touchstart", [45, 5]);
-  touch(screen, "touchmove", [45, 30]);
-  touch(screen, "touchmove", [45, 5]);
-  expect(touch(screen, "touchend", [45, 5]).defaultPrevented).toBe(false);
-  touch(screen, "touchstart", [45, 5]);
+test("a finger that goes further, holds, has a second beside it or is taken away is no tap", async () => {
+  const { screen, selected, heard } = await tapped();
+  const { tell, down, move, lifts, ends } = fingerOn(screen);
+  down([45, 5]);
+  move([45, 30]);
+  move([45, 5]);
+  lifts([45, 5]);
+  expect(ends([45, 5])).toBe(false);
+  // The hold's touch ends only after the finger lifts: its word stays.
+  down([45, 5]);
   vi.advanceTimersByTime(HOLD_MS);
-  touch(screen, "touchend", [45, 5]);
-  touch(screen, "touchstart", [45, 5]);
-  touch(screen, "touchstart", [45, 5], [95, 5]);
-  touch(screen, "touchend", [45, 5]);
-  touch(screen, "touchstart", [45, 5]);
-  touch(screen, "touchcancel", [45, 5]);
-  touch(screen, "touchend", [45, 5]);
-  // A mark's click is the browser's, and xterm.js's scroll bar answers for itself.
+  lifts([45, 5]);
+  expect(selected()).toEqual([4, 0, 3]);
+  expect(ends([45, 5])).toBe(true);
+  down([45, 5]);
+  tell("pointerdown", [95, 5], { isPrimary: false });
+  lifts([45, 5]);
+  down([45, 5]);
+  tell("pointercancel", [45, 5]);
+  lifts([45, 5]);
+  expect(heard()).toEqual([]);
+});
+
+test("a finger on a mark or the scroll bar, and a mouse, press as the browser has it", async () => {
+  const { screen, heard } = await tapped();
   for (const part of ["terminal-mark", "scrollbar"]) {
     const own = screen.appendChild(document.createElement("div"));
     own.className = part;
-    touch(own, "touchstart", [5, 5]);
-    expect(touch(own, "touchend", [5, 5]).defaultPrevented).toBe(false);
+    const { down, lifts } = fingerOn(own);
+    expect(down([5, 5])).toBe(false);
+    lifts([5, 5]);
   }
+  const { tell } = fingerOn(screen);
+  expect(tell("pointerdown", [45, 5], { pointerType: "mouse" }).defaultPrevented).toBe(false);
+  tell("pointerup", [45, 5], { pointerType: "mouse" });
   expect(heard()).toEqual([]);
 });
 
