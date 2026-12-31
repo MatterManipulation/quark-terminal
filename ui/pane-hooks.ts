@@ -472,7 +472,7 @@ export function usePaste(
       if (paste && asking) screen?.term.paste(asking.text);
       setAsking(undefined);
     },
-    /** The menu's Paste: what the clipboard holds once it answers. */
+    /** The menu's Paste: what the clipboard holds once it answers, and whether it did. */
     fromClipboard: () =>
       pasteClipboard(
         readClipboard,

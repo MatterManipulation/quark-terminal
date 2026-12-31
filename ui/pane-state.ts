@@ -224,10 +224,16 @@ const FROM_ANOTHER_DEVICE: Shown = {
 };
 
 /** Said over the pane, not under it: a terminal resized lets go of its selection. */
-export const NOT_COPIED: Shown = {
+const NOT_COPIED: Shown = {
   message: "This browser couldn't copy the selection.",
   guidance: "Allow Matter to use the clipboard in the browser's settings, then copy again.",
 };
+const NOT_PASTED: Shown = {
+  message: "Couldn't paste.",
+  guidance: "Use the keyboard's own paste.",
+};
+/** What a copy or a paste refused says. */
+export const ofClipboard = (said: Shown | undefined) => said === NOT_COPIED || said === NOT_PASTED;
 
 /** What the person does at a pane beside typing: its menu, find, a paste,
  * files dropped on it. */
@@ -276,14 +282,14 @@ export function useTools(props: PaneProps, drawn: Drawn, host: RefObject<HTMLDiv
     }
     return true;
   });
-  /** A copy refused is no longer said. */
-  const copySaid = () => setProblem((now) => (now === NOT_COPIED ? undefined : now));
+  /** A copy or a paste refused is no longer said. */
+  const clipboardSaid = () => setProblem((now) => (ofClipboard(now) ? undefined : now));
   /** Answers whether it copied; a browser that refuses, or has no clipboard, says so. */
   const copy = async () => {
     if (!screen?.term.hasSelection()) return false;
     try {
       await navigator.clipboard.writeText(screen.term.getSelection());
-      copySaid();
+      clipboardSaid();
       return true;
     } catch {
       setProblem(NOT_COPIED);
@@ -299,7 +305,13 @@ export function useTools(props: PaneProps, drawn: Drawn, host: RefObject<HTMLDiv
     drawn.setHeld({ x: box.left + box.width / 2, top: middle, bottom: middle });
   };
   const pastes = !ended && !away;
-  const onPaste = () => void paste.fromClipboard();
+  /** Answers whether the clipboard could be read; one that refuses says so. */
+  const onPaste = async () => {
+    const read = await paste.fromClipboard();
+    if (read) clipboardSaid();
+    else setProblem(NOT_PASTED);
+    return read;
+  };
   const onClear = () =>
     void clear({ id: row.id }).then((cleared) => {
       if (!cleared.ok) setProblem(cleared.problem);
@@ -307,7 +319,7 @@ export function useTools(props: PaneProps, drawn: Drawn, host: RefObject<HTMLDiv
   const groups: MenuGroups = [
     [
       { label: "Copy", onSelect: () => void copy(), disabled: !screen?.term.hasSelection() },
-      { label: "Paste", onSelect: onPaste, disabled: !pastes },
+      { label: "Paste", onSelect: () => void onPaste(), disabled: !pastes },
       { label: "Select all", onSelect: selectAll },
     ],
     [
@@ -324,7 +336,7 @@ export function useTools(props: PaneProps, drawn: Drawn, host: RefObject<HTMLDiv
   // is the head's.
   const handGroups: MenuGroups = [
     [
-      { label: "Paste", icon: "paste", onSelect: onPaste, disabled: !pastes },
+      { label: "Paste", icon: "paste", onSelect: () => void onPaste(), disabled: !pastes },
       { label: "Select all", icon: "selectAll", onSelect: selectAll },
       { label: "Clear", icon: "clear", onSelect: onClear },
     ],
@@ -347,7 +359,7 @@ export function useTools(props: PaneProps, drawn: Drawn, host: RefObject<HTMLDiv
     groups,
     handGroups,
     copy,
-    copySaid,
+    clipboardSaid,
     /** Pastes what the clipboard holds; none where nothing can be typed. */
     onPaste: pastes ? onPaste : undefined,
     /** Why the agent couldn't name it. */

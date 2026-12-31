@@ -13,7 +13,7 @@ import { HoldTools } from "./HoldTools.js";
 import { Floating, LinkTip, type Marked, ProposalAt } from "./pane-layers.js";
 import {
   type Drawn,
-  NOT_COPIED,
+  ofClipboard,
   type PaneProps,
   type Tools,
   useDrawn,
@@ -88,7 +88,7 @@ export function Pane(props: PaneProps) {
     >
       <Screen props={props} drawn={drawn} tools={tools} host={host} pane={pane} findBar={findBar} />
       {problem && (
-        <div className={`terminal-pane-problem${problem === NOT_COPIED ? " over" : ""}`}>
+        <div className={`terminal-pane-problem${ofClipboard(problem) ? " over" : ""}`}>
           <ProblemNotice problem={problem} />
           {drawn.readAgain && (
             <Button size="xs" onClick={drawn.readAgain}>
@@ -110,7 +110,7 @@ export function Pane(props: PaneProps) {
           onPaste={tools.onPaste}
           onClose={() => {
             drawn.setHeld(undefined);
-            tools.copySaid();
+            tools.clipboardSaid();
           }}
         />
       )}

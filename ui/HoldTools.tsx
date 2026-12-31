@@ -13,8 +13,8 @@ export function HoldTools(props: {
   screen: PaneScreen;
   /** Answers whether it copied: what couldn't be stays selected. */
   onCopy(): Promise<boolean>;
-  /** None where nothing can be typed. */
-  onPaste: (() => void) | undefined;
+  /** Answers whether the clipboard could be read. None where nothing can be typed. */
+  onPaste: (() => Promise<boolean>) | undefined;
   onClose(): void;
 }) {
   const { at, pane, screen, onCopy, onPaste, onClose } = props;
@@ -52,6 +52,8 @@ export function HoldTools(props: {
       aria-label="Selection"
       className="terminal-hold"
       style={place ?? { visibility: "hidden" }}
+      // A press leaves the focus, and so the keyboard, where it is.
+      onMouseDown={(event) => event.preventDefault()}
     >
       {selected && (
         <Button
@@ -68,8 +70,8 @@ export function HoldTools(props: {
       {onPaste && (
         <Button
           variant="ghost"
-          onClick={() => {
-            onPaste();
+          onClick={async () => {
+            if (!(await onPaste())) return;
             term.clearSelection();
             onClose();
           }}

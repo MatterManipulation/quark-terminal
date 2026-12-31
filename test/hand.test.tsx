@@ -446,6 +446,45 @@ test("a copy the browser refuses says so and keeps the selection; one that works
   expect(button("Copy")).toBeUndefined();
 });
 
+test("a paste the browser refuses says so and keeps the tools and the keyboard; one that works puts them away", async () => {
+  const { frame } = await open(viewOf({ terminals: [row("tapi00", "api")] }), {
+    terminal: "tapi00",
+  });
+  vi.spyOn(term, "selectAll").mockImplementation(() => {});
+  const pasted = vi.spyOn(term, "paste").mockImplementation(() => {});
+  const text = { types: ["text/plain"], getType: async () => new Blob(["ls"]) };
+  const denied = new DOMException("denied", "NotAllowedError");
+  const read = vi.fn().mockRejectedValueOnce(denied).mockRejectedValueOnce(denied);
+  read.mockResolvedValue([text]);
+  vi.stubGlobal("navigator", Object.create(navigator, { clipboard: { value: { read } } }));
+  const menu = (name: string) => {
+    const found = frame
+      .actions()
+      .more.flat()
+      .find(({ label }) => label === name);
+    return act(async () => (found as { onSelect(): void }).onSelect());
+  };
+  const said = () => document.querySelector(".terminal-pane-problem.over")?.textContent;
+  await menu("Select all");
+  // The press leaves the focus, and so the keyboard, where it is.
+  const down = new MouseEvent("mousedown", { bubbles: true, cancelable: true });
+  expect(button("Paste")?.dispatchEvent(down)).toBe(false);
+  await press("Paste");
+  expect(said()).toContain("Couldn't paste");
+  // A press elsewhere puts the tools away, and what they said.
+  await act(async () =>
+    document.body.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true })),
+  );
+  expect([button("Paste"), said()]).toEqual([undefined, undefined]);
+  // The page's menu says it as well.
+  await menu("Paste");
+  expect(said()).toContain("Couldn't paste");
+  await menu("Select all");
+  await press("Paste");
+  expect([button("Paste"), said()]).toEqual([undefined, undefined]);
+  expect(pasted.mock.calls).toEqual([["ls"]]);
+});
+
 test("Find has Match case and Regular expression in its menu", async () => {
   const { frame } = await open(viewOf({ terminals: [row("tapi00", "api")] }), {
     terminal: "tapi00",

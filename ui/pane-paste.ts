@@ -17,19 +17,21 @@ export const previews = (text: string, atPrompt: boolean) =>
  * the terminal's computer. Plain text is ordinary input anywhere. */
 export const refused = (clipped: Clipped, here: boolean) => clipped.files && !here;
 
-/** Pastes what the clipboard holds once it answers, by the prompt as it is then. */
+/** Pastes what the clipboard holds once it answers, by the prompt as it is then.
+ * Answers whether it could be read: Android's WebView refuses, as a person may. */
 export async function pasteClipboard(
   read: () => Promise<Clipped>,
   atPrompt: () => boolean,
   into: { preview(text: string): void; paste(text: string): void; refuse(): void },
   here: boolean,
-): Promise<void> {
-  const clipped = await read().catch(() => ({ text: "", files: false }));
-  if (refused(clipped, here)) return into.refuse();
+): Promise<boolean> {
+  const clipped = await read().catch(() => undefined);
+  if (!clipped) return false;
   const { text } = clipped;
-  if (!text) return;
-  if (previews(text, atPrompt())) into.preview(text);
-  else into.paste(text);
+  if (refused(clipped, here)) into.refuse();
+  else if (previews(text, atPrompt())) into.preview(text);
+  else if (text) into.paste(text);
+  return true;
 }
 
 /** The clipboard as the menu's Paste reads it: a type that isn't text is a
