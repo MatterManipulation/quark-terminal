@@ -330,3 +330,65 @@ test("a screen whose draw threw draws again: one failure never poisons the ones 
   expect(shown(screen)).toBe("drawn");
   writing.mockRestore();
 });
+
+test("an answer of many small steps is drawn without a timer for each", async () => {
+  const screen = screenOf();
+  await Promise.all([screen.draw(snapshot(0, "")), settled()]);
+  const timers = vi.spyOn(globalThis, "setTimeout");
+  const steps = Array.from({ length: 1_000 }, (_, n): [number, string] => [n + 1, `\r${n + 1}`]);
+  await Promise.all([screen.draw(printed(...steps)), settled()]);
+  expect(shown(screen)).toBe("1000");
+  expect(await screen.cursor()).toBe(1_000);
+  // One to begin, and one each time xterm lets the page draw.
+  expect(timers.mock.calls.length).toBeLessThan(100);
+  timers.mockRestore();
+});
+
+/** A step that prints a line at which command `id`, run in `/id`, has its prompt. */
+const prompted = (seq: number, id: number) => ({
+  kind: "printed" as const,
+  seq,
+  data: `\r\n${id}`,
+  marks: [{ block: id, at: "prompt" as const, offset: 0, x: 0 }],
+  blocks: [{ id, cwd: `/${id}` }],
+});
+
+test("each step's marks are placed at its own cursor, with a resize and a clear between", async () => {
+  const screen = screenOf();
+  const drawn = (steps: Extract<Pull, { kind: "steps" }>["steps"]) =>
+    Promise.all([screen.draw({ kind: "steps", steps }), settled()]);
+  const folders = () => [0, 1, 2, 3, 4].map((y) => screen.marks.cwdAt(y));
+  await drawn([
+    prompted(1, 1),
+    prompted(2, 2),
+    { kind: "resize", seq: 3, cols: 10, rows: 6 },
+    prompted(4, 3),
+    prompted(5, 4),
+  ]);
+  expect(screen.term.cols).toBe(10);
+  expect(folders()).toEqual([undefined, "/1", "/2", "/3", "/4"]);
+  await drawn([prompted(6, 5), { kind: "clear", seq: 7 }, prompted(8, 6), prompted(9, 7)]);
+  // The line the cursor was on stays, at the top.
+  expect(shown(screen)).toBe("5\n6\n7");
+  expect(folders()).toEqual([undefined, "/6", "/7", "/7", "/7"]);
+});
+
+test("a step whose marks throw fails its answer, and none of it is drawn into the screen after", async () => {
+  const screen = screenOf();
+  await Promise.all([screen.draw(snapshot(1, "before")), settled()]);
+  const placing = vi.spyOn(screen.marks, "place").mockImplementationOnce(() => {
+    // Long enough that xterm lets the page draw before the text after it.
+    vi.advanceTimersByTime(1_000);
+    throw new Error("No such line");
+  });
+  const failure = screen.draw(printed([2, "b"], [3, "c"], [4, "d"])).catch((cause) => cause);
+  // Asked as it draws, by a pane that came again: not from a step in the answer.
+  const next = screen.cursor();
+  const after = failure.then(() => screen.draw(snapshot(4, "whole")));
+  await settled();
+  expect(await failure).toEqual(new Error("No such line"));
+  expect(await next).toBeUndefined();
+  await after;
+  expect(shown(screen)).toBe("whole");
+  placing.mockRestore();
+});
