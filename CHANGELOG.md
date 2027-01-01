@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Output with many wide characters (Chinese, Japanese, Korean, emoji) prints several times faster, especially with several tabs open or in a second pane: Terminal isolates xterm's hidden glyph-width probe in a shadow root so each new character's measurement stays out of the page's styles and layout.
 - A terminal running PowerShell 7.3 or later takes your commands: it printed a new prompt over and over and took none. Each command you type is a block with its output and status, as in the other shells.
 - A command you let an agent run no longer has its card over its output at the prompt while it runs; the card in the conversation shows that it runs, with its last lines.
 - With Terminal on more than one computer, the sidebar lists each computer's terminals under its name, with a **+** that opens a new terminal there. A computer that can't be reached keeps its terminals listed, dimmed. With one computer nothing changes.
