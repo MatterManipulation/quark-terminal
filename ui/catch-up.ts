@@ -42,6 +42,10 @@ const couldNotDraw = (): Shown => ({
 const reachedBy = (answer: Pull) =>
   answer.kind === "snapshot" ? answer.seq : answer.steps.at(-1)?.seq;
 
+/** The most steps a pane goes on by on a screen kept from before it: each
+ * takes a timer, 5 ms or so, and past these the whole screen is there sooner. */
+export const STEPS_BACK = 8;
+
 /** A pane's pulls: `want` the step its feed says the stream has reached, and
  * it pulls until an answer brings nothing or reaches that step; `want` with
  * no step (its feed unread, the pane out of sight) and it asks nothing after
@@ -56,6 +60,15 @@ export function catchUp<E extends Shown>(pane: {
   let wanted: number | undefined;
   let pulling = false;
   let stopped = false;
+  let begun = false;
+  /** The step to ask from: undefined for the whole screen, as when a screen
+   * kept from before this pane is far behind. */
+  const askFrom = async () => {
+    const at = await screen.cursor();
+    const far = !begun && at !== undefined && wanted !== undefined && wanted - at > STEPS_BACK;
+    begun = true;
+    return far ? undefined : at;
+  };
   /** Stops reading, said on the pane; the next asks for the whole screen. */
   const stopsWith = (problem: Shown, cause?: unknown) => {
     heard({ kind: "failed", problem, ...(cause === undefined ? {} : { cause }) });
@@ -65,7 +78,7 @@ export function catchUp<E extends Shown>(pane: {
     pulling = true;
     try {
       while (!stopped && wanted !== undefined) {
-        const answer = await ask(await screen.cursor());
+        const answer = await ask(await askFrom());
         if (stopped) return;
         if (!answer.ok) {
           if (answer.problem) return stopsWith(answer.problem);

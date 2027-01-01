@@ -829,6 +829,108 @@ test("one terminal leaves out the tab strip; several show named tabs", async () 
   }
 });
 
+// —— Going back to a tab ——
+
+/** Terminal's window on two tabs, api and docs, each screen it draws the
+ * test's; `at` goes to a tab, and `drawn` has each screen made, in order. */
+async function twoTabs() {
+  const terminal = withSettings(portOf());
+  const drawn: ReturnType<typeof screenOf>[] = [];
+  const drawing = vi.spyOn(xtermDrawing, "draw").mockImplementation(() => {
+    const screen = screenOf();
+    screen.fit.proposeDimensions = () => ({ cols: 20, rows: 4 });
+    vi.spyOn(screen.term, "dispose");
+    drawn.push(screen);
+    return screen;
+  });
+  HTMLElement.prototype.scrollIntoView ??= () => {};
+  const at = (id: string) =>
+    act(async () =>
+      draw(<TerminalsPlace params={{ terminal: id }} client={{} as never} />, terminal),
+    );
+  await terminal.send("view", viewOf([row("tapi00", "api"), row("tdocs0", "docs")]));
+  await at("tapi00");
+  await terminal.send("feed", feed(5));
+  await terminal.calls(1);
+  const api = terminal.of("pull")[0];
+  await act(async () => api?.answer(snapshot(5)));
+  await written();
+  return { terminal, drawn, at, restore: () => drawing.mockRestore() };
+}
+
+test("back at a tab, its terminal goes on from where it was drawn, and heard nothing meanwhile", async () => {
+  const { terminal, drawn, at, restore } = await twoTabs();
+  try {
+    await at("tdocs0");
+    await written();
+    expect(drawn).toHaveLength(2);
+    const api = drawn[0] as ReturnType<typeof screenOf>;
+    const feeds = () =>
+      terminal.open().flatMap(({ member, input }) => (member === "feed" ? [input] : []));
+    expect(api.term.dispose).not.toHaveBeenCalled();
+    // Out of sight, it reads nothing, and nothing typed at it goes anywhere.
+    expect(feeds()).toEqual([{ id: "tdocs0" }]);
+    const asked = terminal.asked.length;
+    await act(async () => api.term.input("rm"));
+    expect(terminal.asked).toHaveLength(asked);
+    await at("tapi00");
+    await terminal.send("feed", feed(6));
+    await written();
+    expect(terminal.of("pull").at(-1)?.input).toEqual({ id: "tapi00", after: 5 });
+    await act(async () =>
+      terminal
+        .of("pull")
+        .at(-1)
+        ?.answer(pulled([6, "six"])),
+    );
+    await written();
+    expect(lineOf(api)).toBe("six");
+    expect(drawn).toHaveLength(2);
+    // Typed at again, it is the pane's once: one key, one call.
+    await act(async () => api.term.input("y"));
+    expect(terminal.of("input").map((each) => (each.input as { data: string }).data)).toEqual([
+      "y",
+    ]);
+  } finally {
+    restore();
+  }
+});
+
+test("back at a tab, its terminal has the size and the look of now", async () => {
+  const { terminal, drawn, at, restore } = await twoTabs();
+  try {
+    await at("tdocs0");
+    const api = drawn[0] as ReturnType<typeof screenOf>;
+    await act(async () => terminal.set(settings.fontSize, 18));
+    await at("tapi00");
+    expect(api.term.options.fontSize).toBe(18);
+    // Another window may have sized it meanwhile: its size goes, though its screen has it.
+    expect(terminal.of("claim").at(-1)?.input).toMatchObject({ id: "tapi00" });
+    await act(async () => terminal.of("claim").at(-1)?.answer(done));
+    expect(terminal.of("resize").at(-1)?.input).toMatchObject({ id: "tapi00", cols: 20, rows: 4 });
+  } finally {
+    restore();
+  }
+});
+
+test("a terminal closed while out of sight, and a window closed, leave no screen behind", async () => {
+  const { terminal, drawn, at, restore } = await twoTabs();
+  try {
+    await at("tdocs0");
+    await terminal.send("view", viewOf([row("tdocs0", "docs"), row("tweb00", "web")]));
+    expect(drawn[0]?.term.dispose).toHaveBeenCalledTimes(1);
+    await at("tweb00");
+    expect(drawn[1]?.term.dispose).not.toHaveBeenCalled();
+    act(() => root?.unmount());
+    root = undefined;
+    await written();
+    expect(drawn).toHaveLength(3);
+    for (const { term } of drawn) expect(term.dispose).toHaveBeenCalledTimes(1);
+  } finally {
+    restore();
+  }
+});
+
 /** A window at a place, as Matter's palette opens it. */
 function Arriving(props: { place: { new?: true; terminal?: string }; drawn: number }) {
   const view = viewOf([row("tapi00", "api")]);

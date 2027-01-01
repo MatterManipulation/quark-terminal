@@ -39,16 +39,25 @@ export interface PaneScreen extends Drawn {
   readonly draw: (answer: Pull) => Promise<void>;
   /** Forgets how far it is: what it asks for next is the whole screen. */
   readonly startOver: () => void;
+  /** Kept from a pane that left, it is another's now: what it asked of the
+   * one it asks of the other. */
+  readonly goOn: (cwd: () => string, openMark: OpenMark) => void;
 }
+type OpenMark = ConstructorParameters<typeof PaneMarks>[2];
 
 export function paneScreen(
   drawn: Drawn,
   /** The folder a command whose prompt scrolled away ran in. */
   cwd: () => string,
-  openMark: ConstructorParameters<typeof PaneMarks>[2],
+  openMark: OpenMark,
 ): PaneScreen {
   const { term } = drawn;
-  const marks = new PaneMarks(term, cwd, openMark);
+  let pane = { cwd, openMark };
+  const marks = new PaneMarks(
+    term,
+    () => pane.cwd(),
+    (block, mark) => pane.openMark(block, mark),
+  );
   let at: number | undefined;
   let unavailable = false;
   let drawing: Promise<void> = Promise.resolve();
@@ -97,16 +106,22 @@ export function paneScreen(
     unavailable: () => unavailable,
     cursor: () => drawing.then(() => at),
     // Each draw's own failure goes to its caller; the chain after it goes on,
-    // so one draw that threw never poisons every cursor and draw after it.
+    // so one draw that threw never poisons every cursor and draw after it. It
+    // left an answer drawn in part: what is asked for next is the whole screen.
     draw: (answer) => {
       const done = drawing.then(() => draw(answer));
-      drawing = done.catch(() => undefined);
+      drawing = done.catch(() => {
+        at = undefined;
+      });
       return done;
     },
     startOver: () => {
       drawing = drawing.then(() => {
         at = undefined;
       });
+    },
+    goOn: (nextCwd, nextOpenMark) => {
+      pane = { cwd: nextCwd, openMark: nextOpenMark };
     },
     dispose: () => {
       marks.clear();
