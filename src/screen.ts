@@ -3,7 +3,6 @@
 // agents read it. Pure reads of an xterm buffer; nothing here changes one.
 
 import { QUARK_LIMITS } from "@matter/sdk";
-import type { SerializeAddon } from "@xterm/addon-serialize";
 import type { IBuffer, IMarker, Terminal as Xterm } from "@xterm/headless";
 import type { Agent, BlockInfo, MarkAt } from "./model.js";
 import type { Twin } from "./twin.js";
@@ -44,22 +43,51 @@ export function infoOf(block: Block): BlockInfo {
   };
 }
 
+/** Of each `STRETCH` lines, `MEASURED` are drawn to tell how many fit. */
+const STRETCH = 40;
+const MEASURED = 4;
+
+/** How many of the last lines above the screen should fit, a little under:
+ * drawing a long history only to leave most of it out holds up every terminal. */
+function likely({ serializer, xterm }: Pick<Twin, "serializer" | "xterm">): number {
+  const { baseY } = xterm.buffer.normal;
+  const bytesOf = (start: number, end: number) => {
+    const range = { start, end };
+    return jsonBytes(serializer.serialize({ range, excludeAltBuffer: true, excludeModes: true }));
+  };
+  let room = 0.9 * (SCREEN_BYTES - jsonBytes(serializer.serialize({ scrollback: 0 })));
+  if (room <= 0) return 0;
+  for (let nth = 0; nth * STRETCH + MEASURED < baseY; nth++) {
+    const kept = nth * STRETCH;
+    // At no regular place in its stretch, or output that repeats would mislead.
+    const up = kept + Math.floor(STRETCH * ((nth * nth * 0.618034) % 1));
+    const start = Math.max(0, baseY - 1 - MEASURED - up);
+    // Less a line alone: each drawing sets its first colours and the cursor's.
+    const more = bytesOf(start, start + MEASURED) - bytesOf(start, start);
+    const each = Math.max(0, more) / MEASURED;
+    const lines = Math.min(STRETCH, baseY - kept);
+    if (each * lines > room) return kept + Math.floor(room / each);
+    room -= each * lines;
+  }
+  return baseY;
+}
+
 /** The screen and scrollback as text with its colours, within `SCREEN_BYTES`,
- * as much scrollback as fits; undefined when the screen alone doesn't, a wide
- * one with every cell coloured. It is whole sequences, so it ends in ground. */
-export const screenWithin = (serializer: SerializeAddon, scrollback: number) =>
-  within((kept) => serializer.serialize({ scrollback: kept }), scrollback);
+ * about as much scrollback as fits; undefined when the screen alone doesn't, a
+ * wide one with every cell coloured. It is whole sequences, so it ends in ground. */
+export const screenWithin = (twin: Pick<Twin, "serializer" | "xterm">) =>
+  within((kept) => twin.serializer.serialize({ scrollback: kept }), likely(twin));
 
 /** What `draw` makes of as much scrollback as fits. */
 function within<A>(draw: (scrollback: number) => A, scrollback: number): A | undefined {
-  for (let kept = scrollback; ; ) {
+  for (let kept = scrollback, most = 1; ; most = 0.5) {
     const data = draw(kept);
     const bytes = jsonBytes(data);
     if (bytes <= SCREEN_BYTES) return data;
     if (kept === 0) return undefined;
-    // As many as fit were each as long, less a little; half at most, so a
-    // screen that alone doesn't fit is soon found out.
-    kept = Math.floor(kept * Math.min(0.5, (0.9 * SCREEN_BYTES) / bytes));
+    // As many as fit were each as long, less a little; half at most from the
+    // second time on, as they weren't.
+    kept = Math.floor(kept * Math.min(most, (0.9 * SCREEN_BYTES) / bytes));
   }
 }
 
@@ -113,9 +141,9 @@ export function drawnFrom({ serializer, xterm }: Twin, from: number): Drawn {
  * in the `rest`. */
 export function drawnWithin(twin: Twin): Drawn | undefined {
   const { baseY } = twin.xterm.buffer.normal;
-  const drawn = within((kept) => drawnFrom(twin, baseY - kept), baseY);
+  const drawn = within((kept) => drawnFrom(twin, baseY - kept), likely(twin));
   if (drawn) return drawn;
-  const rest = screenWithin(twin.serializer, baseY);
+  const rest = screenWithin(twin);
   return rest === undefined
     ? undefined
     : { lines: "", rest: withCursors(rest, twin.xterm), end: 0 };

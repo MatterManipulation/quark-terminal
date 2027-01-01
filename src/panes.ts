@@ -106,9 +106,20 @@ export const feeding = <E>(parts: Parts, publish: (feed: Feed) => Effect.Effect<
 /** Its screen to send, whole sequences only; undefined while it is too large to. */
 export const screen = (parts: Parts) =>
   Effect.suspend(() => {
-    const { serializer, xterm } = parts.twin;
-    const data = screenWithin(serializer, xterm.buffer.normal.baseY);
-    return fitting(parts, data === undefined ? undefined : withCursors(data, xterm));
+    const { twin } = parts;
+    const data = screenWithin(twin);
+    return fitting(parts, data === undefined ? undefined : withCursors(data, twin.xterm));
+  });
+
+/** Its screen to keep, as `screen` is to send. */
+export const drawn = (parts: Parts) =>
+  Effect.suspend(() => fitting(parts, drawnWithin(parts.twin)));
+
+/** `data` of its screen, its row saying so while it is too large. */
+const fitting = <A>(parts: Parts, data: A | undefined) => {
+  const tooLarge = data === undefined;
+  return Effect.as(
+    change(parts, (was) =>
   });
 
 /** Its screen to keep, as `screen` is to send. */
