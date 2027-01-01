@@ -96,14 +96,13 @@ export function draw(
   // Matter's palette leaves its own keys (Ctrl+K off macOS) to the shell
   // while a terminal has focus.
   term.textarea?.setAttribute("data-matter-keeps-keys", "");
-  let gone = false;
   // Once it is in, a new terminal measures with it from the start.
-  if (!symbolsIn)
-    void loadSymbols().then((loaded) => {
-      if (loaded && !gone) measureAgain(term);
-    });
+  if (!symbolsIn) {
+    unmeasured.add(term);
+    void loadSymbols();
+  }
   const dispose = () => {
-    gone = true;
+    unmeasured.delete(term);
     term.dispose();
   };
   return { term, fit, search, dispose };
@@ -165,6 +164,8 @@ function resolved(role: string, within?: Element): Rgba {
 export const SYMBOLS_FONT = "Terminal Symbols";
 let symbols: Promise<boolean> | undefined;
 let symbolsIn = false;
+/** The terminals drawn before it came, which may be never. */
+const unmeasured = new Set<Terminal>();
 
 /** The characters the symbols font has: private use, and a few outside it. */
 const SYMBOLS_RANGE =
@@ -184,6 +185,8 @@ export function loadSymbols(): Promise<boolean> {
   symbols = face.loaded.then(
     () => {
       symbolsIn = true;
+      for (const term of unmeasured) measureAgain(term);
+      unmeasured.clear();
       return true;
     },
     () => {

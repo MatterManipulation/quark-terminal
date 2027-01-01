@@ -5,6 +5,8 @@
 
 import { readFileSync } from "node:fs";
 import { basename, join } from "node:path";
+import { setFlagsFromString } from "node:v8";
+import { runInNewContext } from "node:vm";
 import { brotliDecompressSync } from "node:zlib";
 import { expect, test, vi } from "vitest";
 import { DEFAULT_SETTINGS } from "../src/model.js";
@@ -100,6 +102,21 @@ test("the page is given the package's symbols font, once, for every character it
     ([first, last]) => !ranges.some(([from = 0, to = 0]) => from <= first && last <= to),
   );
   expect(left).toEqual([]);
+});
+
+test("a terminal closed while the symbols font hasn't come, which may be never, is let go", async () => {
+  setFlagsFromString("--expose-gc");
+  const collect = runInNewContext("gc") as () => void;
+  const closed = (() => {
+    const element = document.createElement("div");
+    const { term, dispose } = draw(element, DEFAULT_SETTINGS, { theme: {}, font: "monospace" });
+    dispose();
+    return new WeakRef(term);
+  })();
+  await vi.waitFor(() => {
+    collect();
+    expect(closed.deref() === undefined).toBe(true);
+  });
 });
 
 test("an icon drawn before the symbols font came takes its own width once it is in", async () => {
