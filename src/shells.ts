@@ -54,10 +54,12 @@ export function shellTitle(program: string): string {
  * Windows adds for an administrator, in the person's language. */
 export function titledCommand(program: string, title: string): string | undefined {
   if (shellKind(program) !== "cmd") return title || undefined;
-  const at = title.toLowerCase().indexOf(program.toLowerCase());
-  if (at < 0) return title || undefined;
-  const after = title.slice(at + program.length);
-  return (after.startsWith(" - ") && after.slice(3).trim()) || undefined;
+  // Found by a pattern, not in lower case, where a letter such as İ is two.
+  const path = new RegExp(program.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i").exec(title);
+  if (!path) return title || undefined;
+  const after = title.slice(path.index + path[0].length);
+  if (after.startsWith(" - ")) return after.slice(3).trim() || undefined;
+  return after.trim() ? title : undefined;
 }
 
 /** Programs `/etc/shells` lists for logging in that aren't shells to type

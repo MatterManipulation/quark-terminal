@@ -465,8 +465,10 @@ test("Command Prompt runs what its title says after its own path, and nothing at
   expect(ran(`Administrator: ${cmd}`)).toBeUndefined();
   expect(ran(`${cmd} - ping  -n 5 localhost`)).toBe("ping  -n 5 localhost");
   expect(ran(`Administrator: ${cmd} - node server.js`)).toBe("node server.js");
+  expect(ran(`İnzibatçı: ${cmd} - node server.js`)).toBe("node server.js");
   // A title a program gave it, and any other shell's.
   expect(ran("npm run dev")).toBe("npm run dev");
+  expect(ran(`${cmd} (dev)`)).toBe(`${cmd} (dev)`);
   expect(titledCommand("/bin/sh", "vim notes.md")).toBe("vim notes.md");
   expect(titledCommand("/bin/sh", "")).toBeUndefined();
 });
