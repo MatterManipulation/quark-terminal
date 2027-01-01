@@ -114,10 +114,59 @@ export function draw(
   answerNothing(term);
   onlyWebLinks(term);
   term.open(element);
+  const measureHost = isolateWidthMeasure(term.element);
   // Matter's palette leaves its own keys (Ctrl+K off macOS) to the shell
   // while a terminal has focus.
   term.textarea?.setAttribute("data-matter-keeps-keys", "");
-  return { term, fit, search, dispose: () => term.dispose() };
+  return {
+    term,
+    fit,
+    search,
+    dispose: () => {
+      term.dispose();
+      measureHost?.remove();
+    },
+  };
+}
+
+const MEASURE_CSS =
+  ":host{user-select:none;-webkit-user-select:none;pointer-events:none}" +
+  ".xterm-char-measure-element{display:inline-block;visibility:hidden;position:absolute;top:0;left:-9999em;line-height:normal;user-select:none;-webkit-user-select:none}";
+
+/** Puts the element xterm measures characters in out of reach of the page's
+ * styles, in a shadow root: Matter's window has rules on what is inside it
+ * (`:has()`), so for each character the browser went over the whole window.
+ * Left where it is when it isn't what xterm 6.0.0 makes. */
+export function isolateWidthMeasure(root: HTMLElement | undefined): HTMLElement | undefined {
+  const helpers = root?.querySelector(".xterm-helpers");
+  if (!(helpers instanceof HTMLElement)) return undefined;
+  const container = Array.from(helpers.children).find(
+    (each): each is HTMLDivElement =>
+      each instanceof HTMLDivElement &&
+      each.classList.contains("xterm-width-cache-measure-container"),
+  );
+  if (!container || container.children.length === 0) return undefined;
+  for (const child of container.children)
+    if (
+      !(child instanceof HTMLSpanElement) ||
+      !child.classList.contains("xterm-char-measure-element")
+    )
+      return undefined;
+  const doc = helpers.ownerDocument;
+  const host = doc.createElement("div");
+  if (typeof host.attachShadow !== "function") return undefined;
+  host.className = "terminal-width-measure";
+  host.setAttribute("aria-hidden", "true");
+  host.setAttribute("inert", "");
+  host.inert = true;
+  host.style.cssText =
+    "position:absolute;top:0;left:-9999px;width:0;height:0;overflow:hidden;contain:strict;pointer-events:none;user-select:none;-webkit-user-select:none;";
+  const shadow = host.attachShadow({ mode: "open" });
+  const style = doc.createElement("style");
+  style.textContent = MEASURE_CSS;
+  shadow.append(style, container);
+  helpers.append(host);
+  return host;
 }
 
 /** A drawn terminal's look as the person's settings and appearance are now. */
