@@ -206,6 +206,29 @@ it.effect("what's kept of a screen taken mid-mark ends in ground, without the to
   }),
 );
 
+it.effect.each([
+  ["a full last row", `top\r\n${"=".repeat(80)}\x1b[1;8H`],
+  ["a last row short of full", "top\r\nbottom\x1b[1;8H"],
+  ["a full-screen program", `$ top\x1b[?1049h\x1b[10;1H${"=".repeat(80)}\x1b[3;5H`],
+  ["a row just filled", "=".repeat(80)],
+  ["origin mode", "\x1b[?6h\x1b[4;5H"],
+  ["a prompt with text at its right edge", `$ \x1b[70C12:00:00\r\x1b[2C`],
+  [
+    "that prompt under a full-screen program, as it ends",
+    `$ \x1b[70C12:00:00\r\x1b[2C\x1b[?1049h\x1b[Hvim`,
+    "\x1b[?1049l",
+  ],
+] as const)("a pane goes on from the terminal's own cursor: %s", ([, printed, then = ""]) =>
+  Effect.gen(function* () {
+    const terminal = yield* scripted(() => Stream.never);
+    yield* terminal.print(printed);
+    const snapshot = snapshotOf(yield* terminal.pull(undefined));
+    yield* terminal.print(`${then}here`);
+    const pane = yield* paneOf(snapshot, [`${then}here`]);
+    expect(drawnText(pane)).toBe(drawnText(terminal.twin.xterm));
+  }),
+);
+
 it.effect("a shell started again starts its twin in ground, whatever was left unfinished", () =>
   Effect.gen(function* () {
     // A screen kept from before, cut mid-mark, as one a shell left can be.

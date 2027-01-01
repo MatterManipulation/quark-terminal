@@ -20,6 +20,7 @@
 - A terminal keeps up with a program that prints many small pieces fast, such as a build's log: its screen fell seconds behind. One you come back to is current at once.
 - On a phone or in a browser over a slow connection, you can type sooner after Terminal loads: the font for the icons some prompts draw is fetched only once one is on screen, is half the size, and is kept for the next load. Text after an icon keeps its place on the line when the font arrives late.
 - Going back to a tab you were just at shows it at once, scrolled and selected as you left it: its history was drawn again each time, a quarter of a second for 10,000 lines. Terminal keeps the last few drawn, within 100 MB.
+- Coming back to a terminal whose prompt has text at its right edge, or to a full-screen program such as `top` or tmux, what comes next is no longer drawn a column off.
 - A terminal running PowerShell 7.3 or later takes your commands: it printed a new prompt over and over and took none. Each command you type is a block with its output and status, as in the other shells.
 - A command you let an agent run no longer has its card over its output at the prompt while it runs; the card in the conversation shows that it runs, with its last lines.
 - An agent you let start a server or watcher goes on once it is up, while it runs on in your terminal: it waited up to 30 minutes for the server to stop, or left it printing over your prompt.

@@ -15,7 +15,7 @@ import * as SubscriptionRef from "effect/SubscriptionRef";
 import { carried, type Log, since } from "./log.js";
 import type { Feed, Pull } from "./model.js";
 import { change, type Parts } from "./parts.js";
-import { drawnWithin, marksOf, screenWithin } from "./screen.js";
+import { drawnWithin, marksOf, screenWithin, withCursors } from "./screen.js";
 
 /** The least time between two changes of a feed: as fast as a pane draws,
  * so a stream of output is a change a frame, never one a chunk. */
@@ -105,9 +105,11 @@ export const feeding = <E>(parts: Parts, publish: (feed: Feed) => Effect.Effect<
 
 /** Its screen to send, whole sequences only; undefined while it is too large to. */
 export const screen = (parts: Parts) =>
-  Effect.suspend(() =>
-    fitting(parts, screenWithin(parts.twin.serializer, parts.twin.xterm.buffer.normal.baseY)),
-  );
+  Effect.suspend(() => {
+    const { serializer, xterm } = parts.twin;
+    const data = screenWithin(serializer, xterm.buffer.normal.baseY);
+    return fitting(parts, data === undefined ? undefined : withCursors(data, xterm));
+  });
 
 /** Its screen to keep, as `screen` is to send. */
 export const drawn = (parts: Parts) =>
