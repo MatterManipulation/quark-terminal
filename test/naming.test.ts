@@ -1,8 +1,8 @@
 // What the model reads of a terminal for Generate name (`terminalWords`).
 import { expect, test } from "vitest";
-import type { Log } from "../src/log.js";
-import type { BlockInfo, TerminalRow } from "../src/model.js";
+import type { TerminalRow } from "../src/model.js";
 import { terminalWords } from "../src/naming.js";
+import type { Block } from "../src/screen.js";
 
 const row = (status: TerminalRow["status"]): TerminalRow => ({
   id: "tapi000001",
@@ -16,24 +16,15 @@ const row = (status: TerminalRow["status"]): TerminalRow => ({
   screenTooLarge: false,
 });
 
-const printed = (seq: number, blocks: BlockInfo[]) =>
-  ({ kind: "printed", seq, data: "", marks: [], blocks }) as const;
+const cmd = (id: number, line?: string): Block => ({
+  id,
+  cwd: "/",
+  ...(line ? { command: { marker: {} as never, x: 0, line, at: id } } : {}),
+});
 
 test("reads its folder's name, its shell and its latest commands, each block's last word", () => {
-  const log: Log = {
-    seq: 3,
-    chars: 0,
-    steps: [
-      printed(1, [{ id: 1, cwd: "/", command: "git pull" }]),
-      // A block said again as it changes: its line stands once.
-      printed(2, [
-        { id: 1, cwd: "/", command: "git pull", exit: 0 },
-        { id: 2, cwd: "/" },
-      ]),
-      printed(3, [{ id: 2, cwd: "/", command: "npm run dev" }]),
-    ],
-  };
-  expect(terminalWords(row({ state: "running", command: "npm run dev" }), log)).toBe(
+  const blocks: Block[] = [cmd(1, "git pull"), cmd(2), cmd(3, "npm run dev")];
+  expect(terminalWords(row({ state: "running", command: "npm run dev" }), blocks)).toBe(
     [
       "Its folder: shop-api",
       "Its shell: zsh",
@@ -44,16 +35,10 @@ test("reads its folder's name, its shell and its latest commands, each block's l
 });
 
 test("keeps the last eight commands, and says nothing of what it hasn't run", () => {
-  const blocks = Array.from({ length: 10 }, (_, at) => ({ id: at, cwd: "/", command: `ls ${at}` }));
-  const words = terminalWords(row({ state: "prompt" }), {
-    seq: 1,
-    chars: 0,
-    steps: [printed(1, blocks)],
-  });
+  const blocks = Array.from({ length: 10 }, (_, at) => cmd(at, `ls ${at}`));
+  const words = terminalWords(row({ state: "prompt" }), blocks);
   expect(words).toContain("ls 2\n");
   expect(words).not.toContain("ls 1\n");
   expect(words.endsWith("ls 9")).toBe(true);
-  expect(terminalWords(row({ state: "prompt" }), { seq: 0, chars: 0, steps: [] })).toBe(
-    "Its folder: shop-api\nIts shell: zsh",
-  );
+  expect(terminalWords(row({ state: "prompt" }), [])).toBe("Its folder: shop-api\nIts shell: zsh");
 });
