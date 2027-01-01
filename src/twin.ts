@@ -80,20 +80,28 @@ function build(cols: number, rows: number, scrollback: number): Twin {
   xterm.unicode.activeVersion = "11";
   const sequence = new SequenceTracker();
   // The settled line. While a full-screen program shows its own screen xterm
-  // marks none, and nothing but a resize or a reset moves the normal one's: one
-  // settled then is its number, marked as the program ends.
+  // marks none, and only a resize, a reset or a shorter history moves the normal
+  // one's: one settled then is how far above that screen it is, which a shorter
+  // history leaves as it was, marked as the program ends.
   let settled: IMarker | number | undefined;
   const settle = (line: number | undefined) => {
     if (typeof settled === "object") settled.dispose();
-    const { type, baseY, cursorY } = xterm.buffer.active;
+    settled = undefined;
+    if (line === undefined) return;
+    const { active, normal } = xterm.buffer;
     settled =
-      line === undefined || type === "alternate"
-        ? line
-        : xterm.registerMarker(line - baseY - cursorY);
+      active.type === "alternate"
+        ? normal.baseY - line
+        : xterm.registerMarker(line - active.baseY - active.cursorY);
+  };
+  const settledAt = () => {
+    const line =
+      typeof settled === "number" ? xterm.buffer.normal.baseY - settled : (settled?.line ?? -1);
+    return line < 0 ? undefined : line;
   };
   xterm.onResize(() => settle(undefined));
   xterm.buffer.onBufferChange(() => {
-    if (typeof settled === "number") settle(settled);
+    if (typeof settled === "number") settle(settledAt());
   });
   xterm.parser.registerEscHandler({ final: "c" }, () => {
     settle(undefined);
@@ -127,10 +135,7 @@ function build(cols: number, rows: number, scrollback: number): Twin {
     serializer,
     unfinished: () => sequence.unfinished,
     settle,
-    settled: () => {
-      if (typeof settled !== "object") return settled;
-      return settled.isDisposed ? undefined : settled.line;
-    },
+    settled: settledAt,
     clear: () => {
       // xterm leaves its marks where they were.
       settle(undefined);

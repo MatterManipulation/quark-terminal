@@ -7,6 +7,7 @@
 import {
   appendFile,
   mkdir,
+  open,
   readdir,
   readFile,
   rename,
@@ -50,12 +51,25 @@ interface Change {
   readonly data: Buffer;
 }
 
-/** `text` as the file at `path`, in one step. On the disk before it has the
- * name: a power cut would leave the name with nothing in it. */
+const gone = (path: string) => file(() => rm(path, { force: true }));
+
+/** `text` as the file at `path`, in one step, or nothing of it left. On the
+ * disk before it has the name: a power cut would leave the name with nothing
+ * in it. */
 const put = (path: string, text: string | Buffer) =>
-  Effect.andThen(
-    file(() => writeFile(`${path}.new`, text, { mode: 0o600, flush: true })),
-    file(() => rename(`${path}.new`, path)),
+  file(() => writeFile(`${path}.new`, text, { mode: 0o600, flush: true })).pipe(
+    Effect.andThen(file(() => rename(`${path}.new`, path))),
+    Effect.tapError(() => Effect.ignore(gone(`${path}.new`))),
+  );
+
+/** The names in `folder` on the disk, where the system flushes a folder:
+ * Windows and some network drives don't. */
+const named = (folder: string) =>
+  Effect.ignore(
+    file(async () => {
+      const opened = await open(folder);
+      await opened.sync().finally(() => opened.close());
+    }),
   );
 
 /** What `work` answers of a file; undefined when there is none. */
@@ -95,6 +109,9 @@ export const openScreens = (folder: string): Effect.Effect<Screens> =>
      * Of a file damaged since, shorter or gone, what is there stays before it. */
     const finish = (id: string, { over, data }: Change) =>
       Effect.gen(function* () {
+        // On the disk by name too before the file is cut: after a power cut one
+        // of the two is whole.
+        yield* named(folder);
         const at = Math.min(over, yield* sizeOf(id));
         if (at === 0) yield* put(screen(id), data);
         else {
@@ -102,7 +119,7 @@ export const openScreens = (folder: string): Effect.Effect<Screens> =>
           // On the disk before its change is gone.
           yield* file(() => appendFile(screen(id), data, { flush: true }));
         }
-        yield* file(() => rm(changing(id), { force: true }));
+        yield* gone(changing(id));
       });
     const unkept = (what: string) => (cause: unknown) =>
       Effect.logWarning(`A terminal's screen wasn't ${what}`, cause);
@@ -113,9 +130,7 @@ export const openScreens = (folder: string): Effect.Effect<Screens> =>
       if (!name.endsWith(".change")) continue;
       const id = name.slice(0, -".change".length);
       yield* changeOf(id).pipe(
-        Effect.flatMap((change) =>
-          change ? finish(id, change) : file(() => rm(changing(id), { force: true })),
-        ),
+        Effect.flatMap((change) => (change ? finish(id, change) : gone(changing(id)))),
         Effect.catch(unkept("kept")),
       );
     }
@@ -141,12 +156,9 @@ export const openScreens = (folder: string): Effect.Effect<Screens> =>
         ),
       keep: (id, text, over) =>
         Effect.gen(function* () {
-          if (text === undefined) {
-            yield* file(() => rm(changing(id), { force: true }));
-            yield* file(() => rm(screen(id), { force: true }));
-            yield* file(() => writeFile(tooLarge(id), "", { mode: 0o600 }));
-            return true;
-          }
+          // Marked first, then kept as an empty one: the mark is read only then.
+          if (text === undefined)
+            yield* file(() => writeFile(tooLarge(id), "", { mode: 0o600, flush: true }));
           // Damaged as Terminal runs, it is kept whole next, from the terminal.
           if (over > (yield* sizeOf(id)))
             return yield* Effect.fail(
@@ -154,10 +166,10 @@ export const openScreens = (folder: string): Effect.Effect<Screens> =>
             );
           // In place of a change that failed partway too: a whole screen needs
           // nothing of the file.
-          const data = Buffer.from(text);
+          const data = Buffer.from(text ?? "");
           yield* put(changing(id), Buffer.concat([Buffer.from(`${over} ${data.length}\n`), data]));
           yield* finish(id, { over, data });
-          yield* file(() => rm(tooLarge(id), { force: true }));
+          if (text !== undefined) yield* gone(tooLarge(id));
           return true;
         }).pipe(
           Effect.catch((cause) => Effect.as(unkept("kept")(cause), false)),
@@ -165,9 +177,11 @@ export const openScreens = (folder: string): Effect.Effect<Screens> =>
         ),
       remove: (id) =>
         Effect.gen(function* () {
-          yield* file(() => rm(changing(id), { force: true }));
-          yield* file(() => rm(screen(id), { force: true }));
-          yield* file(() => rm(tooLarge(id), { force: true }));
+          for (const path of [changing(id), screen(id)]) {
+            yield* gone(`${path}.new`);
+            yield* gone(path);
+          }
+          yield* gone(tooLarge(id));
         }).pipe(Effect.catch(unkept("removed")), Effect.uninterruptible),
     };
   });

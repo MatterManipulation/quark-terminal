@@ -176,8 +176,8 @@ const noted = (registry: Registry, id: string, state: State) =>
 
 /** Keeps its screen as the twin holds it now: in the one kept, its new lines
  * and the screen under them in place of the screen there, or else whole, with
- * the size it is drawn at. One that couldn't be is kept whole next, and until
- * then is as old, and of the size, it was. */
+ * the size it is drawn at. One that couldn't be, or whose size couldn't, is kept
+ * whole next, and until then is as old, and of the size, it was. */
 const keep = ({ context }: Registry, { terminal, keptAt }: Held) =>
   Effect.gen(function* () {
     const was = yield* Ref.get(keptAt);
@@ -186,15 +186,13 @@ const keep = ({ context }: Registry, { terminal, keptAt }: Held) =>
     yield* Ref.set(keptAt, keptWholeNext(was.seq));
     const { over, data, now, cols, rows } = yield* toKeep(terminal, was);
     if (!(yield* context.screens.keep(terminal.id, data, over))) return;
-    yield* Ref.set(keptAt, now);
-    if (over > 0) return;
-    yield* context.list
-      .change((draft) => {
+    if (over === 0)
+      yield* context.list.change((draft) => {
         const each = draft.terminals.find((one) => one.id === terminal.id);
         if (each) Object.assign(each, { cols, rows });
-      })
-      .pipe(Effect.catch((failed) => Effect.logWarning("A terminal's size wasn't kept", failed)));
-  });
+      });
+    yield* Ref.set(keptAt, now);
+  }).pipe(Effect.catch((failed) => Effect.logWarning("A terminal's size wasn't kept", failed)));
 
 /** What is written to keep its screen: `data` in place of what the kept one
  * holds `over` so many bytes, all of it at 0; and how it is kept `now`. */

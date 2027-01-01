@@ -11,6 +11,7 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as Queue from "effect/Queue";
+import * as Ref from "effect/Ref";
 import * as Scope from "effect/Scope";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as TestClock from "effect/testing/TestClock";
@@ -41,7 +42,7 @@ const kept = Effect.gen(function* () {
         Queue.offer(wrote, done ? (over > 0 ? "redrawn" : "whole") : "failed"),
       ),
   };
-  const { terminals, home, list, scope } = yield* registryOn(
+  const { terminals, home, list, scope, beforeWrite } = yield* registryOn(
     staying,
     undefined,
     undefined,
@@ -59,7 +60,7 @@ const kept = Effect.gen(function* () {
   });
   expect((yield* saved).how).toBe("whole");
   const size = Effect.map(list.get, ({ terminals: [one] }) => [one?.cols, one?.rows]);
-  return { terminal, file, saved, size, scope };
+  return { terminal, file, saved, size, scope, beforeWrite };
 });
 
 /** Its text, colours and cursor. */
@@ -71,7 +72,11 @@ const shownBy = ({ serializer, xterm }: Twin) => {
 /** A kept screen reads back as `terminal` shows it. */
 const readsBack = (data: string, { twin }: Terminal) =>
   Effect.gen(function* () {
-    const again = yield* makeTwin(twin.xterm.cols, twin.xterm.rows, 1_000);
+    const again = yield* makeTwin(
+      twin.xterm.cols,
+      twin.xterm.rows,
+      twin.xterm.options.scrollback ?? 0,
+    );
     yield* again.write(data);
     expect(shownBy(again)).toEqual(shownBy(twin));
   });
@@ -152,6 +157,23 @@ it.effect("lines that settle while a full-screen program shows its own screen st
   }),
 );
 
+it.effect.each([
+  ["a little", (lines: number) => lines - 3],
+  ["nearly all", () => 5],
+] as const)("its history cut by %s while a full-screen program shows its own screen", ([, to]) =>
+  Effect.gen(function* () {
+    const { terminal, saved } = yield* kept;
+    const { xterm } = terminal.twin;
+    yield* terminal.print(`${HISTORY}\x1b[?1049h\x1b[Hits own`);
+    yield* saved;
+    xterm.options.scrollback = to(xterm.buffer.normal.baseY);
+    for (const printed of ["\x1b[Hpaints", `\x1b[?1049l${HISTORY}`]) {
+      yield* terminal.print(printed);
+      yield* readsBack((yield* saved).data, terminal);
+    }
+  }),
+);
+
 it.effect("a screen kept is kept whole again once it has doubled", () =>
   Effect.gen(function* () {
     const { terminal, saved } = yield* kept;
@@ -198,6 +220,7 @@ describe("what leaves the terminal leaves the disk as it is next kept", () => {
     ["cleared by a sequence split over two saves", "secret", ["\x1b[", "2J"]],
     ["cleared by an 8-bit sequence", "secret", ["\x9b2J"]],
     ["in the scrollback, cleared", scrolled, ["\x1b[3J"]],
+    ["far up the scrollback, cleared", `secret${"\r\n".repeat(40)}`, ["\x1b[3J"]],
     ["in the scrollback, reset", scrolled, ["\x1bc"]],
     ["a line deleted", "secret", ["\x1b[M"]],
     ["a line pushed off the screen", "\x1b[10;1Hsecret", ["\x1b[H\x1b[L"]],
@@ -315,6 +338,22 @@ it.effect("a screen that couldn't be kept is kept whole next, and until then is 
     const last = yield* Effect.promise(() => readFile(file, "utf8"));
     expect(last).toContain("three");
     expect(last).not.toContain("two");
+  }),
+);
+
+it.effect("a screen whose size the list didn't take is kept whole until it does", () =>
+  Effect.gen(function* () {
+    const { terminal, saved, size, beforeWrite } = yield* kept;
+    yield* Ref.set(beforeWrite, Effect.fail("The disk took no more.") as Effect.Effect<never>);
+    yield* terminal.resize("pane-test", 60, 12);
+    // Without more printed too.
+    for (let n = 0; n < 2; n++) expect((yield* saved).how).toBe("whole");
+    expect(yield* size).toEqual([80, 10]);
+    yield* Ref.set(beforeWrite, Effect.void);
+    expect((yield* saved).how).toBe("whole");
+    yield* terminal.print("on");
+    expect((yield* saved).how).toBe("redrawn");
+    expect(yield* size).toEqual([60, 12]);
   }),
 );
 
