@@ -3,6 +3,7 @@
 // the order they came, so the step it is drawn to is always true of it.
 
 import type { Pull, Step } from "../src/model.js";
+import { resizeTo } from "../src/resizing.js";
 import { PaneMarks } from "./pane-marks.js";
 import type { Drawn } from "./xterm.js";
 
@@ -56,7 +57,7 @@ export function paneScreen(
 
   const apply = async (step: Step) => {
     if (step.kind === "resize") {
-      term.resize(step.cols, step.rows);
+      resizeTo(term, step.cols, step.rows);
       marks.redraw();
     } else if (step.kind === "clear") {
       term.clear();
