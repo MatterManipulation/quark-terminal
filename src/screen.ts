@@ -55,7 +55,7 @@ function likely({ serializer, xterm }: Pick<Twin, "serializer" | "xterm">): numb
     const range = { start, end };
     return jsonBytes(serializer.serialize({ range, excludeAltBuffer: true, excludeModes: true }));
   };
-  let room = 0.9 * SCREEN_BYTES - jsonBytes(serializer.serialize({ scrollback: 0 }));
+  let room = 0.9 * (SCREEN_BYTES - jsonBytes(serializer.serialize({ scrollback: 0 })));
   if (room <= 0) return 0;
   for (let nth = 0; nth * STRETCH + MEASURED < baseY; nth++) {
     const kept = nth * STRETCH;
@@ -63,7 +63,8 @@ function likely({ serializer, xterm }: Pick<Twin, "serializer" | "xterm">): numb
     const up = kept + Math.floor(STRETCH * ((nth * nth * 0.618034) % 1));
     const start = Math.max(0, baseY - 1 - MEASURED - up);
     // Less a line alone: each drawing sets its first colours and the cursor's.
-    const each = (bytesOf(start, start + MEASURED) - bytesOf(start, start)) / MEASURED;
+    const more = bytesOf(start, start + MEASURED) - bytesOf(start, start);
+    const each = Math.max(0, more) / MEASURED;
     const lines = Math.min(STRETCH, baseY - kept);
     if (each * lines > room) return kept + Math.floor(room / each);
     room -= each * lines;
@@ -75,13 +76,14 @@ function likely({ serializer, xterm }: Pick<Twin, "serializer" | "xterm">): numb
  * about as much scrollback as fits; undefined when the screen alone doesn't, a
  * wide one with every cell coloured. It is whole sequences, so it ends in ground. */
 export function screenWithin(twin: Pick<Twin, "serializer" | "xterm">): string | undefined {
-  for (let kept = likely(twin); ; ) {
+  for (let kept = likely(twin), most = 1; ; most = 0.5) {
     const data = twin.serializer.serialize({ scrollback: kept });
     const bytes = jsonBytes(data);
     if (bytes <= SCREEN_BYTES) return data;
     if (kept === 0) return undefined;
-    // As many as fit were each as long, less a little.
-    kept = Math.floor((kept * 0.9 * SCREEN_BYTES) / bytes);
+    // As many as fit were each as long, less a little; half at most from the
+    // second time on, as they weren't.
+    kept = Math.floor(kept * Math.min(most, (0.9 * SCREEN_BYTES) / bytes));
   }
 }
 

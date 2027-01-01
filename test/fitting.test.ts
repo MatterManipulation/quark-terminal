@@ -20,17 +20,19 @@ const halved = ({ serializer, xterm }: Twin) => {
 };
 
 /** What is kept of `twin`: its text, its lines above the screen, and the
- * lines drawn to find it. */
+ * lines drawn to find it, in so many drawings but the one measured. */
 const fitted = (twin: Twin) => {
   const { serializer, xterm } = twin;
   const { baseY } = xterm.buffer.normal;
   let drawn = 0;
   let kept = 0;
+  let times = 0;
   const serialize: typeof serializer.serialize = (options) => {
     const { range, scrollback = baseY } = options ?? {};
     if (range) drawn += Number(range.end) - Number(range.start) + 1;
     else {
       kept = Math.min(scrollback, baseY);
+      times++;
       drawn += kept + xterm.rows;
     }
     return serializer.serialize(options);
@@ -39,7 +41,7 @@ const fitted = (twin: Twin) => {
     xterm,
     serializer: Object.assign(Object.create(serializer), { serialize }),
   });
-  return { data, kept, drawn };
+  return { data, kept, drawn, times };
 };
 
 interface Shape {
@@ -204,13 +206,23 @@ it.effect("a screen too large by itself is found out without drawing its history
   }),
 );
 
-it.effect("a screen that leaves no room is kept alone, its history not measured", () =>
+it.effect("a screen that leaves little room has what fits in it", () =>
   Effect.gen(function* () {
     const wide = (at: number) =>
       Array.from({ length: 690 }, (_, x) => `\x1b[38;2;${x % 256};${at % 256};9mx`).join("");
     const twin = yield* holding(lines(1_000, short) + lines(199, wide), { cols: 1_000, rows: 200 });
-    const { data, kept, drawn } = fitted(twin);
+    const { data, kept } = fitted(twin);
     expect(bytes(data ?? "")).toBeGreaterThan(0.9 * MOST);
-    expect({ kept, drawn }).toEqual({ kept: 0, drawn: 2 * 200 });
+    expect(kept).toBe(twin.xterm.buffer.normal.baseY);
+  }),
+);
+
+it.effect("heavy lines the measuring missed take a few drawings, not one for every few lines", () =>
+  Effect.gen(function* () {
+    // One line that nearly fills the limit, accents on one cell, near the end.
+    const heavy = `${"a".padEnd(1 + MOST / 2.02, "\u0301")}\r\n`;
+    const text = `${lines(19_000, short)}${heavy}${lines(38, short)}`;
+    const twin = yield* holding(text);
+    expect(fitted(twin).times).toBeLessThanOrEqual(17);
   }),
 );
