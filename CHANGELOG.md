@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- A long command of many lines, pasted or an agent's, starts as soon as you press Enter or **Run**. The terminal stood still first: about a second at 300 lines in bash, and over 10 seconds in the bash that macOS has; in fish only with tabs in it. In fish, a command's block also keeps the tabs its line had.
 - A terminal running PowerShell 7.3 or later takes your commands: it printed a new prompt over and over and took none. Each command you type is a block with its output and status, as in the other shells.
 - A command you let an agent run no longer has its card over its output at the prompt while it runs; the card in the conversation shows that it runs, with its last lines.
 - With Terminal on more than one computer, the sidebar lists each computer's terminals under its name, with a **+** that opens a new terminal there. A computer that can't be reached keeps its terminals listed, dimmed. With one computer nothing changes.

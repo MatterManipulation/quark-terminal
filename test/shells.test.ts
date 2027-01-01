@@ -255,6 +255,25 @@ for (const [name, program] of Object.entries(shells)) {
         }),
     );
 
+    // The others' own line editors take seconds over a paste this long.
+    it.live.skipIf(name !== "bash" && name !== "zsh")(
+      "a long command of many lines starts at once, and is its block's whole line",
+      () =>
+        Effect.gen(function* () {
+          const { terminal } = yield* open(shell);
+          const lines = Array.from({ length: 2_000 }, (_, n) => `\techo "é ${n}\\n;"`).join("\n");
+          const command = `true '\n${lines}\nthe end'`;
+          yield* terminal.input("pane-one", `\x1b[200~${command}\x1b[201~`);
+          yield* untilShown(terminal, (text) => text.includes("the end'"));
+          const entered = performance.now();
+          yield* terminal.input("pane-one", "\r");
+          yield* until(terminal, finished(1));
+          // Escaped one character at a time, they take many seconds over it.
+          expect(performance.now() - entered).toBeLessThan(2_000);
+          expect((yield* commandsOf(terminal))[0]?.command).toBe(command);
+        }),
+    );
+
     it.live("a paste of megabytes reaches the shell whole and in order, 64 KB at a time", () =>
       Effect.gen(function* () {
         const writes: string[] = [];

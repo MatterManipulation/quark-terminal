@@ -49,9 +49,24 @@ fi
 unset -f __mt_load
 
 # A value escaped so it can't end the mark: \ as \\, ; and controls as \xHH.
+# A long one with controls goes in pieces: bash counts characters from the start
+# each time, and took seconds over a script of a few hundred lines.
 __mt_escape() {
-  local s=${1//\\/\\\\}
+  local s=$1
+  if ((${#s} > 512)) && [[ $s == *[[:cntrl:]]* ]]; then
+    local out=
+    while [[ -n $s ]]; do
+      __mt_escape "${s:0:512}"
+      out+=$__mt_reply
+      s=${s:512}
+    done
+    __mt_reply=$out
+    return
+  fi
+  s=${s//\\/\\\\}
   s=${s//;/\\x3b}
+  s=${s//$'\n'/\\x0a}
+  s=${s//$'\t'/\\x09}
   if [[ $s == *[[:cntrl:]]* ]]; then
     local out= char i
     for ((i = 0; i < ${#s}; i++)); do
