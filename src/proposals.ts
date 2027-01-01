@@ -47,6 +47,7 @@ import {
   type ProposeAnswer,
   type ProposeInput,
   RUN_WAIT_MS,
+  STAYS_WAIT_MS,
 } from "./model.js";
 import { outputOf, type Printed } from "./screen.js";
 import type { terminalsService } from "./service.js";
@@ -271,7 +272,7 @@ const answered = (
     const left = due - (yield* Clock.currentTimeMillis);
     const finish = yield* Effect.timeoutOption(
       decided.completion,
-      Math.max(0, Math.min(RUN_WAIT_MS, left)),
+      Math.max(0, Math.min(input.stays ? STAYS_WAIT_MS : RUN_WAIT_MS, left)),
     );
     const state = yield* SubscriptionRef.get(terminal.state);
     const run = state.runs.get(id);
@@ -318,7 +319,7 @@ const propose = (parts: Parts, input: Asked) =>
     );
     const decided = yield* Deferred.await(proposal.decided);
     // The call's input, as its card keeps it.
-    const asked = { terminal: input.terminal, command: input.command, why: input.why };
+    const { agent: _agent, call: _call, ...asked } = input;
     return yield* answered(asked, proposal.id, terminal, decided, due);
   });
 

@@ -19,6 +19,7 @@
 - A loop typed at a bash prompt, such as `while read` over a long file, takes about half the time it did.
 - A terminal running PowerShell 7.3 or later takes your commands: it printed a new prompt over and over and took none. Each command you type is a block with its output and status, as in the other shells.
 - A command you let an agent run no longer has its card over its output at the prompt while it runs; the card in the conversation shows that it runs, with its last lines.
+- An agent you let start a server or watcher goes on once it is up, while it runs on in your terminal: it waited up to 30 minutes for the server to stop, or left it printing over your prompt.
 - With Terminal on more than one computer, the sidebar lists each computer's terminals under its name, with a **+** that opens a new terminal there. A computer that can't be reached keeps its terminals listed, dimmed. With one computer nothing changes.
 - A terminal whose computer can't be reached takes no typing, paste or dropped file until it is back; its screen stays to read, search and copy. A key lost as it dropped says so until then.
 - An agent allowed to read your terminals can list them too: listing moved from **Open terminals and suggest commands for you to run** to **Read your terminals**.

@@ -13,7 +13,13 @@ import * as Fiber from "effect/Fiber";
 import type { Scope } from "effect/Scope";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as TestClock from "effect/testing/TestClock";
-import { ANSWER_MARGIN_MS, PROPOSE_CALL_MS, type ProposalView, RUN_WAIT_MS } from "../src/model.js";
+import {
+  ANSWER_MARGIN_MS,
+  PROPOSE_CALL_MS,
+  type ProposalView,
+  RUN_WAIT_MS,
+  STAYS_WAIT_MS,
+} from "../src/model.js";
 import { followed, PROPOSALS_PER_TERMINAL } from "../src/proposals.js";
 import { HELLO_MS } from "../src/running.js";
 import { terminalsService } from "../src/service.js";
@@ -299,6 +305,39 @@ describe.skipIf(!shells.bash)("proposals on bash", () => {
       // Joined with the clock standing there: answered by then, however many
       // turns its answer takes to arrive.
       expect((yield* Fiber.join(call)).outcome.kind).toBe("running");
+    }),
+  );
+
+  it.effect("a server, which stays, is answered with what it printed while it runs on", () =>
+    Effect.gen(function* () {
+      const { quark, id } = yield* world;
+      const call = yield* Effect.forkChild(
+        quark.agent.call(terminalsService.propose, {
+          terminal: id,
+          command: "echo port $((4000 + 173)); sleep 600",
+          why: "To serve",
+          stays: true,
+        }),
+      );
+      const card = yield* asked(quark);
+      yield* approve(quark, card);
+      yield* quark.agent
+        .call(terminalsService.read, { terminal: id, run: card.id })
+        .pipe(Effect.repeat({ until: (read) => "output" in read && read.output === "port 4173" }));
+      yield* TestClock.adjust(STAYS_WAIT_MS - 1);
+      expect(call.pollUnsafe()).toBeUndefined();
+      yield* TestClock.adjust(1);
+      const { outcome } = yield* Fiber.join(call);
+      if (outcome.kind !== "running") throw new Error(`It ${outcome.kind}`);
+      expect(outcome.output).toBe("port 4173");
+      // The next proposed there waits for it to stop, as for any command.
+      const next = yield* propose(quark, id, "echo next");
+      yield* quark.until(terminalsService.view, (view) =>
+        view.proposals.some(({ state }) => state.state === "waiting" && state.for !== undefined),
+      );
+      yield* typed(quark, id, "\x03");
+      expect((yield* asked(quark)).command).toBe("echo next");
+      yield* Fiber.interrupt(next);
     }),
   );
 
