@@ -20,12 +20,13 @@ end
 
 # A value escaped so it can't end the mark: \ as \\, ; and controls as \xHH.
 function __mt_escape
-    set -l s (string replace -a '\\' '\\\\' -- $argv[1] | string replace -a ';' '\\x3b' | string join '\\x0a')
+    set -l s (string replace -a '\\' '\\\\' -- $argv[1] | string replace -a ';' '\\x3b' |
+        string replace -a \t '\\x09' | string join '\\x0a')
     if string match -qr '[\x00-\x1f\x7f]' -- "$s"
         set -l out
         for char in (string split '' -- "$s")
             if string match -qr '[\x00-\x1f\x7f]' -- "$char"
-                set -a out (printf '\\x%02x' "'$char")
+                set -a out (printf '\\\\x%02x' "'$char")
             else
                 set -a out $char
             end
