@@ -36,17 +36,18 @@ const world = Effect.gen(function* () {
   const output = yield* Queue.unbounded<string>();
   const given = yield* Deferred.make<string>();
   const keyed = yield* Queue.unbounded<string>();
+  const machine = {
+    home,
+    login: "/bin/zsh",
+    shells: [{ program: "/bin/zsh", login: true }],
+    symbols: "",
+    launch: launchIn(home),
+  };
   const quark = yield* startQuark(definition, {
     permissions: { propose: true, read: true },
     provide: Layer.mergeAll(
       noPalette,
-      Layer.succeed(Machine, {
-        home,
-        login: "/bin/zsh",
-        shells: [{ program: "/bin/zsh", login: true }],
-        symbols: "",
-        launch: launchIn(home),
-      }),
+      Layer.succeed(Machine, machine),
       Layer.succeed(
         Processes,
         scriptedProcesses(
