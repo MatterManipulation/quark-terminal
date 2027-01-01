@@ -12,8 +12,7 @@ import type { PaneScreen } from "./pane-screen.js";
 export const KEPT_BYTES = 100_000_000;
 /** And on a phone's page. */
 export const KEPT_BYTES_COMPACT = 20_000_000;
-/** And how many: a screen drawn with WebGL holds one of the page's 16 or so
- * contexts. */
+/** And how many, however small. */
 export const KEPT_SCREENS = 6;
 /** What xterm takes for a cell, and for a line beside its cells. */
 const CELL_BYTES = 12;
