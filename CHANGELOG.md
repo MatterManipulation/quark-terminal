@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- In bash with atuin, or anything else that carries bash-preexec (oh-my-bash, iTerm2's shell integration), the first command in a terminal is a block like the rest, and atuin's history has it. An agent's first command there says how it ended; it ran, but the agent never heard. In bash 5.3, such a terminal no longer says a command runs while it waits at its prompt.
+- A bash with ble.sh is a shell without Terminal's integration: it no longer says its first command still runs, and an agent is told to ask you to run a command there yourself.
 - A terminal running PowerShell 7.3 or later takes your commands: it printed a new prompt over and over and took none. Each command you type is a block with its output and status, as in the other shells.
 - A command you let an agent run no longer has its card over its output at the prompt while it runs; the card in the conversation shows that it runs, with its last lines.
 - With Terminal on more than one computer, the sidebar lists each computer's terminals under its name, with a **+** that opens a new terminal there. A computer that can't be reached keeps its terminals listed, dimmed. With one computer nothing changes.

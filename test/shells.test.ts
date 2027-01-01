@@ -27,6 +27,7 @@ import {
   platform,
   promptOf,
   shells,
+  starting,
   textOf,
   until,
   untilShown,
@@ -407,6 +408,140 @@ describe("the person's own startup files", () => {
         yield* until(terminal, finished(1));
         expect((yield* commandsOf(terminal))[0]?.printed?.output).toBe("yes-");
       }),
+  );
+});
+
+describe.skipIf(!shells.bash)("bash with bash-preexec, as atuin loads it", () => {
+  const like = readFileSync(new URL("./like-bash-preexec.bash", import.meta.url), "utf8");
+  const load = "declare -F __bp_install >/dev/null || . ~/like.bash\n";
+  /** Their own hooks: the lists set anew, as a file read again sets them. */
+  const hooks = `
+heard() { echo "$1" >> ~/heard; }
+told() { echo "$?" >> ~/told; }
+preexec_functions=(heard)
+precmd_functions=(told)
+`;
+  const withPreexec = (file: string) =>
+    open(shells.bash as string, {
+      files: { "like.bash": like, ".bashrc": file, ".bash_profile": file },
+    });
+  /** Runs each line, which prints its word, and waits for the prompt after it. */
+  const run = (terminal: Terminal, lines: ReadonlyArray<readonly [said: string, line: string]>) =>
+    Effect.forEach(
+      lines,
+      ([said, line]) =>
+        Effect.gen(function* () {
+          yield* terminal.input("pane-one", `${line}\r`);
+          yield* untilPrinted(terminal, said);
+          yield* until(terminal, atInput);
+        }),
+      { discard: true },
+    );
+  const ranIn = (terminal: Terminal) =>
+    Effect.map(commandsOf(terminal), (all) => all.map(({ command, exit }) => [command, exit]));
+
+  for (const [name, file] of [
+    ["loaded last", load + hooks],
+    ["before another tool's prompt command", `${load}${hooks}PROMPT_COMMAND+="; true"\n`],
+    ["with entries of PROMPT_COMMAND apart", `${load}${hooks}PROMPT_COMMAND[4]=true\n`],
+    ["under set -u", `${load}${hooks}set -u\n`],
+  ] as const)
+    it.live(`${name}: each command is a block once, and their own hooks hear it`, () =>
+      Effect.gen(function* () {
+        const { terminal, home } = yield* withPreexec(file);
+        yield* run(terminal, [
+          ["one", "echo one"],
+          ["two", "echo two; false"],
+          ["three", "echo three"],
+        ]);
+        expect(yield* ranIn(terminal)).toEqual([
+          ["echo one", 0],
+          ["echo two; false", 1],
+          ["echo three", 0],
+        ]);
+        expect(readFileSync(join(home, "heard"), "utf8")).toBe(
+          "echo one\necho two; false\necho three\n",
+        );
+        expect(readFileSync(join(home, "told"), "utf8")).toBe("0\n0\n1\n0\n");
+        expect(textOf(terminal, 100)).not.toContain("unbound");
+      }),
+    );
+
+  it.live("their file read again, which sets the lists anew: the commands stay blocks", () =>
+    Effect.gen(function* () {
+      const { terminal } = yield* withPreexec(load + hooks);
+      yield* run(terminal, [
+        ["one", "echo one"],
+        ["again", ". ~/.bashrc; echo again; false"],
+        ["half", "preexec_functions=(heard); echo half"],
+        ["two", "echo two"],
+      ]);
+      expect(yield* ranIn(terminal)).toEqual([
+        ["echo one", 0],
+        [". ~/.bashrc; echo again; false", 1],
+        ["preexec_functions=(heard); echo half", 0],
+        ["echo two", 0],
+      ]);
+      // Each list has Terminal's once: a prompt is counted once.
+      const { generation } = yield* promptOf(terminal);
+      yield* run(terminal, [["three", "echo three"]]);
+      expect((yield* promptOf(terminal)).generation).toBe(generation + 1);
+    }),
+  );
+
+  it.live("loaded by hand: its own steps are no command", () =>
+    Effect.gen(function* () {
+      const { terminal } = yield* withPreexec("");
+      yield* run(terminal, [
+        ["loaded", ". ~/like.bash; echo loaded"],
+        ["one", "echo one; false"],
+      ]);
+      expect(yield* ranIn(terminal)).toEqual([
+        [". ~/like.bash; echo loaded", 0],
+        ["echo one; false", 1],
+      ]);
+    }),
+  );
+
+  for (const [name, file] of [
+    ["with it", load],
+    ["without it", ""],
+  ] as const)
+    it.live(`${name}, a command that only names one of these functions is a block`, () =>
+      Effect.gen(function* () {
+        const { terminal } = yield* withPreexec(file);
+        yield* run(terminal, [["of __mt_precmd_last", "echo of __mt_precmd_last"]]);
+        expect(yield* ranIn(terminal)).toEqual([["echo of __mt_precmd_last", 0]]);
+      }),
+    );
+
+  it.live("an agent's command, the terminal's first, says how it ended", () =>
+    Effect.gen(function* () {
+      const { terminal } = yield* withPreexec(load + hooks);
+      const dispatched = yield* terminal.dispatch(
+        "p-1",
+        "echo first",
+        yield* promptOf(terminal),
+        claude,
+      );
+      expect(yield* outcomeOf(dispatched)).toEqual({ kind: "ended", exit: 0 });
+      expect(yield* ranIn(terminal)).toEqual([["echo first", 0]]);
+    }),
+  );
+});
+
+describe.skipIf(!shells.bash)("bash with ble.sh, which runs each line itself", () => {
+  it.live("is a shell without integration: it says nothing false", () =>
+    Effect.gen(function* () {
+      const files = { ".bashrc": "BLE_VERSION=0.4\n", ".bash_profile": "BLE_VERSION=0.4\n" };
+      const { terminal } = yield* starting(shells.bash as string, files);
+      yield* terminal.input("pane-one", "echo pl''ain\r");
+      yield* untilPrinted(terminal, "plain");
+      const state = yield* stateOf(terminal);
+      expect(integratedOf(state)).toBe(false);
+      expect(laneOf(state).takes).toBe(false);
+      expect(yield* commandsOf(terminal)).toEqual([]);
+    }),
   );
 });
 
