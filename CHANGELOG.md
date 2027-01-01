@@ -17,6 +17,7 @@
 - On a phone or another computer, what you type shows in half the time: a letter takes one trip to the terminal's computer and back, not two.
 - A terminal stays quick after thousands of commands: what it remembered of each slowed down every line printed, also once the command itself was forgotten. After **Clear**, what a running command prints next is read as its output, and a command that was cleared away no longer answers with another's.
 - A loop typed at a bash prompt, such as `while read` over a long file, takes about half the time it did.
+- A terminal keeps up with a program that prints many small pieces fast, such as a build's log: its screen fell seconds behind. One you come back to is current at once.
 - A terminal running PowerShell 7.3 or later takes your commands: it printed a new prompt over and over and took none. Each command you type is a block with its output and status, as in the other shells.
 - A command you let an agent run no longer has its card over its output at the prompt while it runs; the card in the conversation shows that it runs, with its last lines.
 - An agent you let start a server or watcher goes on once it is up, while it runs on in your terminal: it waited up to 30 minutes for the server to stop, or left it printing over your prompt.
