@@ -21,6 +21,7 @@ import { appended, EMPTY, type Log } from "./log.js";
 import type { Agent, Feed, Pull } from "./model.js";
 import { drawn, feeding, feedNow, feedOpen, mayOwn, owns, pull, screen, shown } from "./panes.js";
 import { change, liveOf, type Parts, type TerminalContext } from "./parts.js";
+import { resizeTo } from "./resizing.js";
 import { print, send, settle, spawn } from "./running.js";
 import type { Drawn } from "./screen.js";
 import { dispatch } from "./sending.js";
@@ -191,7 +192,7 @@ const resize = (parts: Parts, pane: string, cols: number, rows: number) =>
       Effect.gen(function* () {
         const life = yield* liveOf(parts);
         if (life) yield* life.io.pty.resize(cols, rows);
-        xterm.resize(cols, rows);
+        resizeTo(xterm, cols, rows);
         yield* SubscriptionRef.update(parts.log, (was) =>
           appended(was, (seq) => ({ kind: "resize", seq, cols, rows })),
         );

@@ -6,6 +6,7 @@
 - Typing no longer stalls while a spinner or a log keeps printing in terminals with long histories, and quitting then keeps every terminal's last screen: Terminal saves the new lines and the screen, not the whole history every 3 seconds.
 - An agent reads the end of a long output, is told what was left out and finds the lines it needs, so it asks you to run a command again less often. It also sees which commands ran in a terminal it may read.
 - Typing and scrolling stay quick in a terminal that has run hundreds of commands: the page draws only the marks near the screen, where it went over every command's at each key.
+- Making the window narrower, or splitting it, no longer mixes up a terminal's commands once its history is full: **Copy output**, agents' reads and proposals' answers gave other commands' lines, and the marks beside the commands went missing.
 - A terminal running PowerShell 7.3 or later takes your commands: it printed a new prompt over and over and took none. Each command you type is a block with its output and status, as in the other shells.
 - A command you let an agent run no longer has its card over its output at the prompt while it runs; the card in the conversation shows that it runs, with its last lines.
 - With Terminal on more than one computer, the sidebar lists each computer's terminals under its name, with a **+** that opens a new terminal there. A computer that can't be reached keeps its terminals listed, dimmed. With one computer nothing changes.
