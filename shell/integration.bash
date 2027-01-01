@@ -216,7 +216,10 @@ else
 $PROMPT_COMMAND}
 __mt_precmd_last"
 fi
-[[ ${PROMPT_COMMAND[*]-} == *__bp_* ]] || trap '__mt_preexec' DEBUG
+# Run before every command of a loop too: once off the prompt it must cost
+# next to nothing, so it asks that itself, not a function.
+[[ ${PROMPT_COMMAND[*]-} == *__bp_* ]] ||
+  trap '[[ $__mt_at_prompt == 0 ]] || __mt_preexec' DEBUG
 
 __mt_dispatches=0
 # Terminal dispatches a command by writing it to a file of this run's own and
