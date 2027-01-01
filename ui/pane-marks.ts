@@ -1,9 +1,11 @@
 // A pane's gutter: each command's place in its buffer, from where the twin
 // said its marks were, and the mark drawn beside it that opens its tools.
-// It owns its markers and decorations; `clear` takes them all away.
+// It owns its markers and decorations; `clear` takes them all away. xterm goes
+// over every decoration it was given at each frame, on screen or not, so it is
+// given only those near the screen.
 
 import type { IDecoration, IMarker, Terminal } from "@xterm/xterm";
-import { agentLabel, type BlockInfo, type MarkAt } from "../src/model.js";
+import { agentLabel, BLOCKS_KEPT, type BlockInfo, type MarkAt } from "../src/model.js";
 
 interface PaneBlock {
   info: BlockInfo;
@@ -27,7 +29,18 @@ export class PaneMarks {
     private readonly cwd: () => string,
     /** The person points at a command's mark. */
     private readonly open: (block: BlockInfo, mark: HTMLElement) => void,
-  ) {}
+  ) {
+    // xterm draws what it is given here in the same frame as its rows.
+    term.onRender(() => {
+      for (const block of this.blocks.values())
+        if (!block.decoration && block.info.command && this.within(block, 0)) return this.follow();
+    });
+    // A reset by a program empties the screen, but leaves our markers their lines.
+    term.parser.registerEscHandler({ final: "c" }, () => {
+      this.clear();
+      return false;
+    });
+  }
 
   /** What the backend says of commands: their lines, how they ended, who proposed them. */
   learn(infos: readonly BlockInfo[]): void {
@@ -37,6 +50,7 @@ export class PaneMarks {
       this.blocks.set(info.id, block);
       this.decorate(block);
     }
+    this.trim();
   }
 
   /** Marks the twin met, as lines from the cursor once their chunk is written. */
@@ -64,11 +78,14 @@ export class PaneMarks {
       }
       this.decorate(block);
     }
+    this.trim();
+    if (marks.length > 0) this.follow();
   }
 
   /** Lines wrapped again at a new size: each mark spans its command anew. */
   redraw(): void {
     for (const block of this.blocks.values()) this.decorate(block);
+    this.follow();
   }
 
   /** The folder the shell was in when line `y` was printed. */
@@ -91,16 +108,48 @@ export class PaneMarks {
     this.blocks.clear();
   }
 
+  /** Lets go of the oldest commands, past as many as the backend keeps. They
+   * aren't in order here: a prompt nothing ran at comes after later commands. */
+  private trim() {
+    while (this.blocks.size > BLOCKS_KEPT) {
+      const oldest = Math.min(...this.blocks.keys());
+      const block = this.blocks.get(oldest);
+      this.blocks.delete(oldest);
+      block?.decoration?.dispose();
+      block?.prompt?.dispose();
+      block?.output?.dispose();
+      block?.end?.dispose();
+    }
+  }
+
+  /** Draws the marks on screen and a screen above and below it, and takes the
+   * others away: several at once, as each change has xterm draw all its rows. */
+  private follow() {
+    for (const block of this.blocks.values())
+      if (!this.within(block, this.term.rows)) this.undecorate(block);
+      else if (!block.decoration) this.decorate(block);
+  }
+
+  /** Whether its prompt is on screen, or at most `beyond` rows off it. */
+  private within({ prompt }: PaneBlock, beyond: number) {
+    if (!prompt || prompt.isDisposed) return false;
+    const row = prompt.line - this.term.buffer.normal.viewportY;
+    return row >= -beyond && row < this.term.rows + beyond;
+  }
+
+  private undecorate(block: PaneBlock) {
+    block.decoration?.dispose();
+    block.decoration = undefined;
+    block.element = undefined;
+  }
+
   private decorate(block: PaneBlock) {
-    if (!block.prompt || block.prompt.isDisposed || !block.info.command) return;
+    if (!this.within(block, this.term.rows)) return this.undecorate(block);
+    if (!block.prompt || !block.info.command) return;
     // A finished command's mark runs from its prompt to its last line of output.
     const rows =
       block.end && !block.end.isDisposed ? Math.max(1, block.end.line - block.prompt.line) : 1;
-    if (block.decoration && block.rows !== rows) {
-      block.decoration.dispose();
-      block.decoration = undefined;
-      block.element = undefined;
-    }
+    if (block.rows !== rows) this.undecorate(block);
     if (!block.decoration) {
       const decoration = this.term.registerDecoration({
         marker: block.prompt,

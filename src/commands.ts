@@ -2,16 +2,15 @@
 // commands they bound, and the dispatched runs they settle. Pure: each mark
 // answers the state after it and what to tell whoever waits on a run.
 
+import type { IMarker } from "@xterm/headless";
 import * as Deferred from "effect/Deferred";
 import type * as Effect from "effect/Effect";
 import type { NotRun } from "./dispatch.js";
 import { type ShellPhase, stepPhase, UNKNOWN } from "./marks.js";
-import type { Agent, MarkAt } from "./model.js";
+import { type Agent, BLOCKS_KEPT, type MarkAt } from "./model.js";
 import { type Block, drawn } from "./screen.js";
 import type { Met } from "./twin.js";
 
-/** The commands a terminal remembers, newest kept. */
-const BLOCKS_KEPT = 1_000;
 /** The runs whose outcome `read` can still answer. */
 const RUNS_KEPT = 200;
 
@@ -82,6 +81,28 @@ export interface Applied {
   readonly ended?: { readonly command: string; readonly exit: number; readonly ms: number };
   /** The mark broke the integration's order. */
   readonly outOfOrder?: true;
+  /** Markers no block holds any longer, to dispose. */
+  readonly dropped?: readonly IMarker[];
+}
+
+/** The markers held by `block`. */
+const markersOf = (block: Block): IMarker[] =>
+  [block.prompt, block.command?.marker, block.end?.marker].filter(
+    (marker): marker is IMarker => marker !== undefined,
+  );
+
+/** Drops finished blocks and every block's markers when a terminal is cleared.
+ * An open prompt or running command keeps its block so what follows still
+ * binds to it (with its cleared markers disposed, so `outputOf` starts at 0). */
+export function clearBlocks(blocks: readonly Block[]): {
+  readonly blocks: readonly Block[];
+  readonly dropped: readonly IMarker[];
+} {
+  const dropped = blocks.flatMap(markersOf);
+  const last = blocks[blocks.length - 1];
+  if (!last || last.end) return { blocks: [], dropped };
+  const { prompt: _, ...rest } = last;
+  return { blocks: [rest], dropped };
 }
 
 /** `runs` with `id` as `run`, its newest; past `RUNS_KEPT`, the oldest
@@ -111,7 +132,12 @@ export function applyMark(was: Marked, met: Met, now: number): Applied {
   // A prompt starts the order again, even over a command whose end went missing.
   if (mark.kind === "prompt")
     return { ...atPrompt(moved.state, mark.cwd, met), tell: moved.tell, ...unordered(step.ok) };
-  if (!step.ok) return { ...moved, outOfOrder: true };
+  if (!step.ok)
+    return {
+      ...moved,
+      outOfOrder: true,
+      ...(met.marker ? { dropped: [met.marker] } : {}),
+    };
   if (mark.kind === "command") return started(moved.state, mark, met, now);
   if (mark.kind === "end" && step.ended) return ended(moved.state, step.ended, met, now);
   return moved;
@@ -142,14 +168,18 @@ function atPrompt(was: Marked, cwd: string, met: Met): Omit<Applied, "tell"> {
   const block: Block = { id, cwd, ...(met.marker ? { prompt: met.marker } : {}) };
   const last = was.blocks[was.blocks.length - 1];
   const kept = was.blocks.filter((each) => each === last || drawn(each));
+  const all = [...kept, block];
+  const cut = Math.max(0, all.length - BLOCKS_KEPT);
+  const dropped = cut > 0 ? all.slice(0, cut).flatMap(markersOf) : [];
   return {
     state: {
       ...was,
       shell: { ...was.shell, entered: false },
-      blocks: [...kept, block].slice(-BLOCKS_KEPT),
+      blocks: cut > 0 ? all.slice(cut) : all,
       numbered: id,
     },
     ...(met.marker ? { placed: { block: id, at: "prompt", marker: met.marker, x: met.x } } : {}),
+    ...(dropped.length > 0 ? { dropped } : {}),
   };
 }
 
@@ -167,7 +197,7 @@ function started(
   now: number,
 ): Applied {
   const at = was.blocks[was.blocks.length - 1];
-  if (!at) return { state: was, tell: [] };
+  if (!at) return { state: was, tell: [], ...(met.marker ? { dropped: [met.marker] } : {}) };
   const run = mark.run === undefined ? undefined : was.runs.get(mark.run);
   const dispatched = mark.run !== undefined && run?.state === "dispatching" ? run : undefined;
   const block: Block = {
@@ -206,7 +236,7 @@ function ended(
   now: number,
 ): Applied {
   const at = was.blocks[was.blocks.length - 1];
-  if (!at) return { state: was, tell: [] };
+  if (!at) return { state: was, tell: [], ...(met.marker ? { dropped: [met.marker] } : {}) };
   const block: Block = {
     ...at,
     ...(met.marker ? { end: { marker: met.marker, x: met.x, exit: end.exit, at: now } } : {}),

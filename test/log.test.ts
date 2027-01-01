@@ -5,6 +5,8 @@ import { expect, test } from "vitest";
 import {
   ANSWER_CHARS,
   appended,
+  CARRIED_CHARS,
+  carried,
   EMPTY,
   LOG_CHARS,
   LOG_STEPS,
@@ -61,4 +63,16 @@ test("one answer carries steps up to its bound, and always at least one", () => 
   expect(since(log, 1)?.map((step) => step.seq)).toEqual([2, 3]);
   const huge = printed(EMPTY, "x".repeat(ANSWER_CHARS * 2));
   expect(since(huge, 0)?.map((step) => step.seq)).toEqual([1]);
+});
+
+test("a feed carries the steps after a number, all of them or none", () => {
+  const log = cleared(printed(printed(EMPTY, "one"), "two"));
+  expect(carried(log, 1)).toEqual(since(log, 1));
+  expect(carried(log, 3)).toEqual([]);
+  expect(carried(printed(log, "x".repeat(CARRIED_CHARS)), 1)).toEqual([]);
+  // Many tiny steps are no small feed either.
+  let tiny = EMPTY;
+  for (let n = 0; n < 20; n++) tiny = printed(tiny, ".");
+  expect(carried(tiny, 0)).toEqual([]);
+  expect(carried(tiny, 18).map((step) => step.seq)).toEqual([19, 20]);
 });

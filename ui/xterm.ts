@@ -9,7 +9,7 @@ import { SearchAddon } from "@xterm/addon-search";
 import { Unicode11Addon } from "@xterm/addon-unicode11";
 import { type ITheme, Terminal } from "@xterm/xterm";
 import { type RefObject, useMemo, useSyncExternalStore } from "react";
-import { swallowMarks } from "../src/marks.js";
+import { LINK_OSC, swallowMarks } from "../src/marks.js";
 import type { Look } from "../src/model.js";
 import {
   matchColors,
@@ -54,6 +54,26 @@ function answerNothing(term: Terminal) {
   swallowMarks(parser);
 }
 
+/** Links to what xterm never opens, files above all (`ls --hyperlink`),
+ * are left out. It would hold a marker for each, and go over all of them at
+ * every line that leaves a full history. Paths are links by `linksIn`. */
+function onlyWebLinks({ parser }: Terminal) {
+  let afterWeb = false;
+  parser.registerOscHandler(LINK_OSC, (data) => {
+    const at = data.indexOf(";");
+    // No link starts: whether one ends is xterm's to say, and only this does.
+    if (at < 0 || at === data.length - 1) {
+      if (data.trim() === ";") afterWeb = false;
+      return false;
+    }
+    const isWeb = /^\s*https?:/i.test(data.slice(at + 1));
+    // One that follows a web link left open is xterm's too: it ends that one.
+    const passes = isWeb || afterWeb;
+    afterWeb = isWeb;
+    return !passes;
+  });
+}
+
 /** The contrast every foreground is nudged to on what it is drawn on, as
  * programs tuned for another theme would otherwise fade: off when the person
  * keeps programs' exact colours. */
@@ -92,11 +112,72 @@ export function draw(
   const search = new SearchAddon();
   term.loadAddon(search);
   answerNothing(term);
+  onlyWebLinks(term);
   term.open(element);
+  const measureHost = isolateWidthMeasure(term.element);
   // Matter's palette leaves its own keys (Ctrl+K off macOS) to the shell
   // while a terminal has focus.
   term.textarea?.setAttribute("data-matter-keeps-keys", "");
-  return { term, fit, search, dispose: () => term.dispose() };
+  // Once it is in, a new terminal measures with it from the start.
+  if (!symbolsIn) {
+    unmeasured.add(term);
+    void loadSymbols();
+  }
+  const dispose = () => {
+    unmeasured.delete(term);
+    term.dispose();
+    measureHost?.remove();
+  };
+  return { term, fit, search, dispose };
+}
+
+const MEASURE_CSS =
+  ":host{user-select:none;-webkit-user-select:none;pointer-events:none}" +
+  ".xterm-char-measure-element{display:inline-block;visibility:hidden;position:absolute;top:0;left:-9999em;line-height:normal;user-select:none;-webkit-user-select:none}";
+
+/** Puts the element xterm measures characters in out of reach of the page's
+ * styles, in a shadow root: Matter's window has rules on what is inside it
+ * (`:has()`), so for each character the browser went over the whole window.
+ * Left where it is when it isn't what xterm 6.0.0 makes. */
+export function isolateWidthMeasure(root: HTMLElement | undefined): HTMLElement | undefined {
+  const helpers = root?.querySelector(".xterm-helpers");
+  if (!(helpers instanceof HTMLElement)) return undefined;
+  const container = Array.from(helpers.children).find(
+    (each): each is HTMLDivElement =>
+      each instanceof HTMLDivElement &&
+      each.classList.contains("xterm-width-cache-measure-container"),
+  );
+  if (!container || container.children.length === 0) return undefined;
+  for (const child of container.children)
+    if (
+      !(child instanceof HTMLSpanElement) ||
+      !child.classList.contains("xterm-char-measure-element")
+    )
+      return undefined;
+  const doc = helpers.ownerDocument;
+  const host = doc.createElement("div");
+  if (typeof host.attachShadow !== "function") return undefined;
+  host.className = "terminal-width-measure";
+  host.setAttribute("aria-hidden", "true");
+  host.setAttribute("inert", "");
+  host.inert = true;
+  host.style.cssText =
+    "position:absolute;top:0;left:-9999px;width:0;height:0;overflow:hidden;contain:strict;pointer-events:none;user-select:none;-webkit-user-select:none;";
+  const shadow = host.attachShadow({ mode: "open" });
+  const style = doc.createElement("style");
+  style.textContent = MEASURE_CSS;
+  shadow.append(style, container);
+  helpers.append(host);
+  return host;
+}
+
+/** Draws every glyph again at its own width. xterm keeps the width it first
+ * measured, another font's for an icon drawn before the symbols font came,
+ * until its font setting changes. */
+function measureAgain(term: Terminal): void {
+  const font = term.options.fontFamily;
+  term.options.fontFamily = `${font}, monospace`;
+  term.options.fontFamily = font;
 }
 
 /** A drawn terminal's look as the person's settings and appearance are now. */
@@ -144,18 +225,40 @@ function resolved(role: string, within?: Element): Rgba {
 /** Terminal's symbols font, behind every terminal's text font: the icons
  * people's prompts draw (Nerd Font symbols) without anyone installing it. */
 export const SYMBOLS_FONT = "Terminal Symbols";
-let symbolsLoaded: Promise<boolean> | undefined;
+let symbols: Promise<boolean> | undefined;
+let symbolsIn = false;
+/** The terminals drawn before it came, which may be never. */
+const unmeasured = new Set<Terminal>();
 
-/** Loads the symbols font once for every pane; true once it can draw. */
-export function loadSymbols(url: string): Promise<boolean> {
-  symbolsLoaded ??= new FontFace(SYMBOLS_FONT, `url("${url}")`)
-    .load()
-    .then((face) => {
-      document.fonts.add(face);
+/** The characters the symbols font has: private use, and a few outside it. */
+const SYMBOLS_RANGE =
+  "U+23FB-23FE, U+2630, U+2665, U+26A1, U+276C-2771, U+2B58, U+E000-F8FF, U+F0000-FFFFF";
+
+/** Gives the page the symbols font, once for every pane, and answers whether
+ * it came; one that failed is given again to the next pane. The browser
+ * fetches it only when a screen shows one of its characters that the text
+ * font lacks, and keeps it: like this module's, its address names the
+ * package's revision. */
+export function loadSymbols(): Promise<boolean> {
+  if (symbols) return symbols;
+  const file = new URL("./files/SymbolsNerdFontMono-Regular.woff2", import.meta.url);
+  file.search = new URL(import.meta.url).search;
+  const face = new FontFace(SYMBOLS_FONT, `url("${file}")`, { unicodeRange: SYMBOLS_RANGE });
+  document.fonts.add(face);
+  symbols = face.loaded.then(
+    () => {
+      symbolsIn = true;
+      for (const term of unmeasured) measureAgain(term);
+      unmeasured.clear();
       return true;
-    })
-    .catch(() => false);
-  return symbolsLoaded;
+    },
+    () => {
+      document.fonts.delete(face);
+      symbols = undefined;
+      return false;
+    },
+  );
+  return symbols;
 }
 
 /** The alpha of the window role as an element has it, by the role's text

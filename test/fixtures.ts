@@ -184,7 +184,6 @@ export const started = (shell: string, person: PersonOptions & { windowFails?: t
       home,
       login: shell,
       shells: [{ program: shell, login: true }],
-      symbols: "",
       launch: launchIn(home),
     });
     const processes = Layer.succeed(Processes, {

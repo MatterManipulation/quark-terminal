@@ -67,25 +67,35 @@ export const proposeInput = Schema.Struct({
   why: Schema.String.check(Schema.isMaxCodePoints(200))
     .check(Schema.makeFilter((why) => why.trim().length > 0))
     .annotate({ description: "One line the person reads: why you want it run." }),
+  stays: Schema.optionalKey(Schema.Boolean).annotate({
+    description:
+      "For a server or watcher: answers after 20 s with what it printed, and it runs on.",
+  }),
 });
 export type ProposeInput = typeof proposeInput.Type;
 
+const run = { run: Schema.String, command: Schema.String };
 const printed = {
-  run: Schema.String,
-  command: Schema.String,
   output: Schema.String,
+  /** What the output leaves out, and how to read it. */
+  note: Schema.optionalKey(Schema.String),
+  /** What a card kept before `note` says instead: it still draws. */
   truncated: Schema.optionalKey(Schema.Literal(true)),
 };
+/** The most lines of an output a proposal's card shows, from its end: what
+ * the agent reads of a long one too. */
+export const SHOWN_LINES = 40;
 /** How a proposal came out, as the agent reads it and its card shows it. */
 export const proposeResult = Schema.Struct({
   outcome: Schema.Union([
-    Schema.Struct({ kind: Schema.Literal("ran"), ...printed, exit: int }),
-    Schema.Struct({ kind: Schema.Literal("interrupted"), ...printed }),
-    Schema.Struct({ kind: Schema.Literal("running"), ...printed }),
+    // Its exit before its output: a failure is read first.
+    Schema.Struct({ kind: Schema.Literal("ran"), ...run, exit: int, ...printed }),
+    Schema.Struct({ kind: Schema.Literal("interrupted"), ...run, ...printed }),
+    Schema.Struct({ kind: Schema.Literal("running"), ...run, ...printed }),
     Schema.Struct({
       kind: Schema.Literal("unknown"),
-      run: Schema.String,
-      command: Schema.String,
+      ...run,
+      ...printed,
       output: Schema.optionalKey(Schema.String),
     }),
     Schema.Struct({ kind: Schema.Literal("denied"), reason: Schema.optionalKey(Schema.String) }),
@@ -93,9 +103,14 @@ export const proposeResult = Schema.Struct({
 });
 export type ProposeAnswer = typeof proposeResult.Type;
 
+/** The commands a terminal remembers, newest kept, in the twin and in each pane. */
+export const BLOCKS_KEPT = 1_000;
+
 /** How long a proposal's call waits on its command once it runs, before
  * answering with its run to read later. */
 export const RUN_WAIT_MS = 30 * 60_000;
+/** The same for one that `stays`: it isn't meant to end. */
+export const STAYS_WAIT_MS = 20_000;
 /** How long a proposal's call has, the person's time on its card included. */
 export const PROPOSE_CALL_MS = 60 * 60_000;
 /** How long before its call's end a proposal answers `running` at the latest. */
@@ -206,8 +221,6 @@ export const viewSchema = Schema.Struct({
   proposals: Schema.Array(proposalSchema),
   /** The person's home folder, which rows show as `~`. */
   home: Schema.String,
-  /** Terminal's symbols font on disk, drawn behind the text font. */
-  symbols: Schema.String,
   /** The shells this computer has, the login shell first, for Settings. */
   shells: Schema.Array(Schema.Struct({ program: Schema.String, login: Schema.Boolean })),
 });
@@ -272,8 +285,13 @@ export const pullSchema = Schema.Union([
 export type Pull = typeof pullSchema.Type;
 
 /** What a window reads of a terminal while a pane shows it: how far its
- * stream has gone, and the pane that sizes it, if one does. */
-export const feedSchema = Schema.Struct({ seq: natural, owner: Schema.NullOr(Schema.String) });
+ * stream has gone, the pane that sizes it, if one does, and the steps since
+ * the feed before, when little was printed since the last pause. */
+export const feedSchema = Schema.Struct({
+  seq: natural,
+  owner: Schema.NullOr(Schema.String),
+  steps: Schema.Array(stepSchema),
+});
 export type Feed = typeof feedSchema.Type;
 
 /** A folder as people read it: under their home as `~`. */

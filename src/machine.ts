@@ -24,8 +24,6 @@ export class Machine extends Context.Service<
     /** Their login shell, and the shells this computer has, it first. */
     readonly login: string;
     readonly shells: readonly { readonly program: string; readonly login: boolean }[];
-    /** Terminal's symbols font on disk. */
-    readonly symbols: string;
     /** How `program` starts with Terminal's integration, its shell's private
      * folder at `run`. */
     readonly launch: (program: string, run: string) => Launch;
@@ -44,7 +42,6 @@ export class Machine extends Context.Service<
         home: resolvedHome,
         login,
         shells: shellsHere(login),
-        symbols: fileURLToPath(new URL("./files/SymbolsNerdFontMono-Regular.ttf", import.meta.url)),
         launch: (program: string, run: string) =>
           launch(program, { integration, run }, process.env, platform, locale),
       };

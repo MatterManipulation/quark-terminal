@@ -2,8 +2,30 @@
 
 ## Unreleased
 
+- Long terminal sessions stay quick after thousands of short commands: Terminal lets go of old commands' markers once it forgets them and clears them on Clear.
+- Typing no longer stalls while a spinner or a log keeps printing in terminals with long histories, and quitting then keeps every terminal's last screen: Terminal saves the new lines and the screen, not the whole history every 3 seconds.
+- An agent reads the end of a long output, is told what was left out and finds the lines it needs, so it asks you to run a command again less often. It also sees which commands ran in a terminal it may read.
+- Typing and scrolling stay quick in a terminal that has run hundreds of commands: the page draws only the marks near the screen, where it went over every command's at each key.
+- Making the window narrower, or splitting it, no longer mixes up a terminal's commands once its history is full: **Copy output**, agents' reads and proposals' answers gave other commands' lines, and the marks beside the commands went missing.
+- Output full of links to files, as `ls --hyperlink` and ripgrep with `--hyperlink-format` print it, comes as fast as any other. Once a terminal's history was full, each such link slowed down every line after it: 20,000 lines with four links each took many seconds. Names linked to a file are no longer underlined unless you can open them; web links stay as they were.
+- Chinese, Japanese and Korean text, and many different emoji, show without a freeze the first time a tab or split shows them: 2,000 characters in a second tab take 0.1 seconds, not 0.55.
+- A long command of many lines, pasted or an agent's, starts as soon as you press Enter or **Run**. The terminal stood still first: about a second at 300 lines in bash, and over 10 seconds in the bash that macOS has; in fish only with tabs in it. In fish, a command's block also keeps the tabs its line had.
+- In bash with atuin, or anything else that carries bash-preexec (oh-my-bash, iTerm2's shell integration), the first command in a terminal is a block like the rest, and atuin's history has it. An agent's first command there says how it ended; it ran, but the agent never heard. In bash 5.3, such a terminal no longer says a command runs while it waits at its prompt.
+- A bash with ble.sh is a shell without Terminal's integration: it no longer says its first command still runs, and an agent is told to ask you to run a command there yourself.
+- In fish, a command you let an agent run no longer has an empty line after it, in the terminal and in what **Copy command** copies.
+- **Generate name** still knows a terminal's latest commands after one that printed a lot.
+- On a phone or another computer, what you type shows in half the time: a letter takes one trip to the terminal's computer and back, not two.
+- A terminal stays quick after thousands of commands: what it remembered of each slowed down every line printed, also once the command itself was forgotten. After **Clear**, what a running command prints next is read as its output, and a command that was cleared away no longer answers with another's.
+- A loop typed at a bash prompt, such as `while read` over a long file, takes about half the time it did.
+- A terminal keeps up with a program that prints many small pieces fast, such as a build's log: its screen fell seconds behind. One you come back to is current at once.
+- On a phone or in a browser over a slow connection, you can type sooner after Terminal loads: the font for the icons some prompts draw is fetched only once one is on screen, is half the size, and is kept for the next load. Text after an icon keeps its place on the line when the font arrives late.
+- Going back to a tab you were just at shows it at once, scrolled and selected as you left it: its history was drawn again each time, a quarter of a second for 10,000 lines. Terminal keeps the last few drawn, within 100 MB.
+- Coming back to a terminal whose prompt has text at its right edge, or to a full-screen program such as `top` or tmux, what comes next is no longer drawn a column off.
+- While a terminal prints behind a history too long to save whole, typing in another one, or an agent reading it, waits 0.1 to 0.15 seconds about every 3 seconds, not 0.8 (50,000 lines) or 0.2 (the usual 10,000, in a wide window full of colour). Such a terminal also shows sooner when you go to it, mostly with more of its history.
+- Terminal is ready sooner and takes far less memory with ended terminals in its list: it reads an ended terminal's last screen when you first open it, not every one as it starts.
 - A terminal running PowerShell 7.3 or later takes your commands: it printed a new prompt over and over and took none. Each command you type is a block with its output and status, as in the other shells.
 - A command you let an agent run no longer has its card over its output at the prompt while it runs; the card in the conversation shows that it runs, with its last lines.
+- An agent you let start a server or watcher goes on once it is up, while it runs on in your terminal: it waited up to 30 minutes for the server to stop, or left it printing over your prompt.
 - With Terminal on more than one computer, the sidebar lists each computer's terminals under its name, with a **+** that opens a new terminal there. A computer that can't be reached keeps its terminals listed, dimmed. With one computer nothing changes.
 - A terminal whose computer can't be reached takes no typing, paste or dropped file until it is back; its screen stays to read, search and copy. A key lost as it dropped says so until then.
 - An agent allowed to read your terminals can list them too: listing moved from **Open terminals and suggest commands for you to run** to **Read your terminals**.

@@ -54,6 +54,14 @@ beforeEach(() => {
   // jsdom lays nothing out: a character has a size, so xterm can say which cell a press is on.
   vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(320);
   vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(16);
+  // Nor does it load fonts: the symbols font never comes.
+  vi.stubGlobal(
+    "FontFace",
+    class {
+      loaded = new Promise(() => {});
+    },
+  );
+  Object.assign(document, { fonts: { add: () => undefined } });
 });
 afterEach(async () => {
   // What xterm put off draws before its screen goes.
@@ -62,6 +70,7 @@ afterEach(async () => {
   host?.remove();
   root = undefined;
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 /** Lets what was asked answer, and what it changed draw. */
@@ -123,7 +132,6 @@ async function paneOnStudio(
           })}
           focused
           home="/Users/sam"
-          symbols=""
           findRequest={0}
           onFocus={() => {}}
           onRestart={() => {}}

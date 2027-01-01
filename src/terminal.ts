@@ -14,13 +14,16 @@ import type * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import type { Dispatched } from "./commands.js";
+import { clearBlocks } from "./commands.js";
 import type { Binding } from "./dispatch.js";
 import { TerminalEnded, type TooManyTerminals } from "./errors.js";
 import { appended, EMPTY, type Log } from "./log.js";
 import type { Agent, Feed, Pull } from "./model.js";
-import { feeding, feedNow, feedOpen, mayOwn, owns, pull, screen, shown } from "./panes.js";
+import { drawn, feeding, feedNow, feedOpen, mayOwn, owns, pull, screen, shown } from "./panes.js";
 import { change, liveOf, type Parts, type TerminalContext } from "./parts.js";
+import { resizeTo } from "./resizing.js";
 import { print, send, settle, spawn } from "./running.js";
+import type { Drawn } from "./screen.js";
 import { dispatch } from "./sending.js";
 import { initial, type Life, type State } from "./state.js";
 import { makeTwin, type Twin } from "./twin.js";
@@ -81,8 +84,12 @@ export interface Terminal {
   readonly feeding: <E>(publish: (feed: Feed) => Effect.Effect<void, E>) => Effect.Effect<void, E>;
   /** Whether a pane shows it now: a feed of it is open. */
   readonly shown: Effect.Effect<boolean>;
-  /** Its screen to send or keep; undefined while it is too large to. */
+  /** Does `work` between two writes, its twin and log at the same step. */
+  readonly between: <A>(work: Effect.Effect<A>) => Effect.Effect<A>;
+  /** Its screen to send; undefined while it is too large to. */
   readonly screen: Effect.Effect<string | undefined>;
+  /** Its screen to keep; undefined while it is too large to. */
+  readonly drawn: Effect.Effect<Drawn | undefined>;
 }
 
 /** A terminal of `cols` by `rows` whose shell is `program`: a new one, about
@@ -118,7 +125,9 @@ export const makeTerminal = (
       log: parts.log,
       print: (data) => print(parts, data),
       shown: shown(parts),
+      between: parts.serial,
       screen: screen(parts),
+      drawn: drawn(parts),
       start: (cwd) =>
         Deferred.await(parts.sized).pipe(
           Effect.timeoutOption(FIRST_SIZE_MS),
@@ -183,7 +192,7 @@ const resize = (parts: Parts, pane: string, cols: number, rows: number) =>
       Effect.gen(function* () {
         const life = yield* liveOf(parts);
         if (life) yield* life.io.pty.resize(cols, rows);
-        xterm.resize(cols, rows);
+        resizeTo(xterm, cols, rows);
         yield* SubscriptionRef.update(parts.log, (was) =>
           appended(was, (seq) => ({ kind: "resize", seq, cols, rows })),
         );
@@ -196,7 +205,16 @@ const clear = (parts: Parts) =>
   Effect.gen(function* () {
     yield* parts.serial(
       Effect.gen(function* () {
-        parts.twin.xterm.clear();
+        // Under a full-screen program only its own screen is cleared: the
+        // commands' lines stay, and with them their markers.
+        const under = parts.twin.xterm.buffer.active.type === "alternate";
+        parts.twin.clear();
+        if (!under)
+          yield* SubscriptionRef.update(parts.state, (was) => {
+            const { blocks, dropped } = clearBlocks(was.blocks);
+            for (const marker of dropped) marker.dispose();
+            return { ...was, blocks };
+          });
         yield* SubscriptionRef.update(parts.log, (was) =>
           appended(was, (seq) => ({ kind: "clear", seq })),
         );

@@ -9,6 +9,7 @@ import {
   ProblemNotice,
   SidebarLayout,
   TextField,
+  useCompact,
   WindowActions,
 } from "@matter/ui";
 import { useMemo, useState } from "react";
@@ -17,6 +18,7 @@ import { terminalsOf } from "../src/layout.js";
 import type { TerminalRow, TerminalsView } from "../src/model.js";
 import { commands, terminalsService } from "../src/service.js";
 import type { Shown } from "./catch-up.js";
+import { type KeptScreens, useKeptScreens } from "./kept-screens.js";
 import { Pane } from "./Pane.js";
 import { type Focus, useClose, useCreate, useFocus, useRows } from "./place-hooks.js";
 import { closingAsks } from "./rows.js";
@@ -44,6 +46,7 @@ export function TerminalsPlace({ params, client }: PlaceProps<typeof views, "ter
   const rows = useRows(client);
   const { on, naming, named, findRequest } = useActions(view, rows, opening, closing);
   const shownIn = useMemo(newView, []);
+  const kept = useKeptScreens(view.terminals, useCompact());
   const front = view.tabs[at.tabbed.active];
   const inFront = front ? terminalsOf(front) : [];
   const problem = opening.problem ?? closing.problem ?? rows.problem ?? at.tabbed.problem;
@@ -68,7 +71,7 @@ export function TerminalsPlace({ params, client }: PlaceProps<typeof views, "ter
   return (
     <SidebarLayout sidebar={sidebar} width={220}>
       <NewActions create={opening.create} splits={at.focused !== undefined} />
-      <Stage {...{ view, shownIn, client, at, findRequest, problem, on }} />
+      <Stage {...{ view, shownIn, kept, client, at, findRequest, problem, on }} />
       {closing.asks && (
         <ConfirmClose row={closing.asks} onConfirm={closing.close} onCancel={closing.cancel} />
       )}
@@ -136,6 +139,8 @@ interface StageProps {
   view: TerminalsView;
   /** This window, as its panes name themselves to Terminal. */
   shownIn: string;
+  /** The screens of the panes it showed last. */
+  kept: KeptScreens;
   client: QuarkClient;
   at: Focus;
   findRequest: number;
@@ -186,18 +191,19 @@ function Stage(props: StageProps) {
 }
 
 /** One terminal of the tab in front, with what Terminal's window offers on it. */
-function PaneOf({ id, view, shownIn, client, at, findRequest, on }: StageProps & { id: string }) {
+function PaneOf(props: StageProps & { id: string }) {
+  const { id, view, shownIn, kept, client, at, findRequest, on } = props;
   const row = view.terminals.find((each) => each.id === id);
   if (!row) return null;
   return (
     <Pane
       view={shownIn}
+      kept={kept}
       row={row}
       proposals={view.proposals.filter((each) => each.terminal === id)}
       client={client}
       focused={id === at.focused}
       home={view.home}
-      symbols={view.symbols}
       findRequest={findRequest}
       onFocus={() => at.focus(id)}
       onRestart={() => on.restart(id)}
