@@ -21,7 +21,7 @@ import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import { views } from "../ui/views.js";
-import { cardFits, withinBudget } from "./budget.js";
+import { cardFits } from "./budget.js";
 import type { Finish } from "./commands.js";
 import { type Binding, commandProblem, NOT_RUN, promptOf, samePrompt } from "./dispatch.js";
 import {
@@ -36,6 +36,7 @@ import {
   type TerminalNotFound,
   TooManyProposals,
 } from "./errors.js";
+import { type Excerpt, excerptOf } from "./excerpt.js";
 import {
   type Agent,
   ANSWER_MARGIN_MS,
@@ -439,8 +440,8 @@ function viewOf(proposal: Proposal, state: State | undefined): ProposalView {
   return { id, terminal, agent, command, why, ...(call ? { call } : {}), state: shown };
 }
 
-/** The agent's answer for a run's outcome and what it printed, as it fits
- * beside the call's `input` in its card. */
+/** The agent's answer for a run's outcome and what it printed, a long output
+ * by its end, as it fits beside the call's `input` in its card. */
 export function answerOf(
   input: ProposeInput,
   run: string,
@@ -448,23 +449,25 @@ export function answerOf(
   finish: Finish | "waiting",
   printed: Printed | undefined,
 ): ProposeAnswer {
-  return withinBudget(
-    printed?.output ?? "",
-    (tail, cut): ProposeAnswer => {
-      const output = {
-        run,
-        command,
-        output: tail,
-        ...(cut || printed?.truncated ? { truncated: true as const } : {}),
-      };
-      if (finish === "waiting") return { outcome: { kind: "running", ...output } };
-      if (finish.kind === "unknown")
-        return { outcome: { kind: "unknown", run, command, ...(printed ? { output: tail } : {}) } };
-      // 130 is a shell's status for a command Ctrl+C stopped.
-      return finish.exit === 130
-        ? { outcome: { kind: "interrupted", ...output } }
-        : { outcome: { kind: "ran", ...output, exit: finish.exit } };
-    },
-    cardFits(input),
+  const answer = ({ output, note }: Excerpt): ProposeAnswer => {
+    const ran = { run, command };
+    // Reading is an allowed action of its own, which may be off; another
+    // command there would wait for one that still runs.
+    const instead =
+      finish === "waiting"
+        ? ""
+        : " If reading is off, propose a command that prints only what you need.";
+    const rest = note ? { note: `${note}${instead}` } : {};
+    if (finish === "waiting") return { outcome: { kind: "running", ...ran, output, ...rest } };
+    if (finish.kind === "unknown")
+      return { outcome: { kind: "unknown", ...ran, ...(printed ? { output } : {}), ...rest } };
+    // 130 is a shell's status for a command Ctrl+C stopped.
+    return finish.exit === 130
+      ? { outcome: { kind: "interrupted", ...ran, output, ...rest } }
+      : { outcome: { kind: "ran", ...ran, exit: finish.exit, output, ...rest } };
+  };
+  const fits = cardFits(input);
+  return answer(
+    excerptOf(printed ?? { output: "", truncated: false }, {}, (part) => fits(answer(part))),
   );
 }

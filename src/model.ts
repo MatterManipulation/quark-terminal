@@ -70,22 +70,28 @@ export const proposeInput = Schema.Struct({
 });
 export type ProposeInput = typeof proposeInput.Type;
 
+const run = { run: Schema.String, command: Schema.String };
 const printed = {
-  run: Schema.String,
-  command: Schema.String,
   output: Schema.String,
+  /** What the output leaves out, and how to read it. */
+  note: Schema.optionalKey(Schema.String),
+  /** What a card kept before `note` says instead: it still draws. */
   truncated: Schema.optionalKey(Schema.Literal(true)),
 };
+/** The most lines of an output a proposal's card shows, from its end: what
+ * the agent reads of a long one too. */
+export const SHOWN_LINES = 40;
 /** How a proposal came out, as the agent reads it and its card shows it. */
 export const proposeResult = Schema.Struct({
   outcome: Schema.Union([
-    Schema.Struct({ kind: Schema.Literal("ran"), ...printed, exit: int }),
-    Schema.Struct({ kind: Schema.Literal("interrupted"), ...printed }),
-    Schema.Struct({ kind: Schema.Literal("running"), ...printed }),
+    // Its exit before its output: a failure is read first.
+    Schema.Struct({ kind: Schema.Literal("ran"), ...run, exit: int, ...printed }),
+    Schema.Struct({ kind: Schema.Literal("interrupted"), ...run, ...printed }),
+    Schema.Struct({ kind: Schema.Literal("running"), ...run, ...printed }),
     Schema.Struct({
       kind: Schema.Literal("unknown"),
-      run: Schema.String,
-      command: Schema.String,
+      ...run,
+      ...printed,
       output: Schema.optionalKey(Schema.String),
     }),
     Schema.Struct({ kind: Schema.Literal("denied"), reason: Schema.optionalKey(Schema.String) }),

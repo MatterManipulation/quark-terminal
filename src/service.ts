@@ -132,7 +132,7 @@ const pane = { ...id, pane: paneSchema };
 const block = { ...id, block: int.check(Schema.isGreaterThan(0)) };
 
 /** Lines `read` answers by default, and at most. */
-export const READ_LINES = 200;
+export const READ_LINES = 60;
 const READ_LINES_MAX = 2_000;
 
 export const terminalsService = defineService("terminals", {
@@ -212,10 +212,16 @@ export const terminalsService = defineService("terminals", {
       lines: Schema.optionalKey(
         int.check(Schema.isBetween({ minimum: 1, maximum: READ_LINES_MAX })),
       ).annotate({
-        description: `How many rows, the last ones as drawn; ${READ_LINES} unless given.`,
+        description: `How many rows of the terminal's text, from its end. Leave it out first: the last ${READ_LINES} come with the commands to read.`,
       }),
       before: Schema.optionalKey(natural).annotate({
-        description: "To page up: the `more.before` an answer gave.",
+        description: "To page up: the `before` an answer gave.",
+      }),
+      find: Schema.optionalKey(
+        Schema.String.check(Schema.isMinCodePoints(1)).check(Schema.isMaxCodePoints(200)),
+      ).annotate({
+        description:
+          "Only the lines holding this text, in any case, and those around them; `a|b` for either.",
       }),
       run: Schema.optionalKey(proposalId).annotate({
         description: "The run id returned by propose.",
@@ -230,6 +236,9 @@ export const terminalsService = defineService("terminals", {
       Schema.Struct({
         text: Schema.String,
         more: Schema.optionalKey(Schema.Struct({ before: natural })),
+        /** Its latest finished commands, as `command` numbers them. */
+        commands: Schema.optionalKey(Schema.Array(Schema.String)),
+        note: Schema.optionalKey(Schema.String),
       }),
       Schema.Struct({
         run: Schema.optionalKey(Schema.String),
@@ -237,14 +246,14 @@ export const terminalsService = defineService("terminals", {
         state: Schema.Literals(["running", "ended", "unknown", "refused"]),
         exit: Schema.optionalKey(int),
         output: Schema.optionalKey(Schema.String),
-        truncated: Schema.optionalKey(Schema.Literal(true)),
+        note: Schema.optionalKey(Schema.String),
       }),
     ]),
     permission: "read",
     tool: {
       title: "Read a terminal",
       description:
-        "Reads a terminal's screen a page at a time, or a command's output and exit status.",
+        "Reads a terminal's latest text and the commands that ran there, or one command's exit status and output; `find` gives only the lines you look for.",
       read: true,
     },
   },

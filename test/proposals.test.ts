@@ -244,6 +244,43 @@ describe.skipIf(!shells.bash)("proposals on bash", () => {
       }),
   );
 
+  it.live("a long output answers by its end, and its run finds the rest, running or ended", () =>
+    Effect.gen(function* () {
+      const { quark, id } = yield* world;
+      const call = yield* propose(
+        quark,
+        id,
+        "seq 9000; read a; exit_with() { return 4; }; exit_with",
+      );
+      const card = yield* asked(quark);
+      yield* approve(quark, card);
+      const find = { terminal: id, run: card.id, find: "8421" };
+      const around = { output: "8418\n8419\n8420\n8421\n8422\n8423\n8424" };
+      // Its last number is out: it waits at its `read`.
+      yield* Effect.gen(function* () {
+        const read = yield* quark.agent.call(terminalsService.read, { ...find, find: "9000" });
+        return "output" in read && read.output?.endsWith("9000") === true;
+      }).pipe(Effect.repeat({ until: (printed) => printed }));
+      expect(yield* quark.agent.call(terminalsService.read, find)).toMatchObject({
+        state: "running",
+        ...around,
+      });
+      yield* typed(quark, id, "\r");
+      const { outcome } = yield* Fiber.join(call);
+      expect(outcome).toMatchObject({
+        kind: "ran",
+        exit: 4,
+        output: expect.stringMatching(/\n8999\n9000$/),
+        note: expect.stringContaining("before: 40"),
+      });
+      expect(yield* quark.agent.call(terminalsService.read, find)).toMatchObject({
+        state: "ended",
+        exit: 4,
+        ...around,
+      });
+    }),
+  );
+
   it.effect("one answered late is answered running before its call's hour is up", () =>
     Effect.gen(function* () {
       const { quark, id } = yield* world;
