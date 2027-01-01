@@ -1,0 +1,166 @@
+// How much of a long history a kept or sent screen holds: as much as fits,
+// found without drawing much more than that, and drawn as one screen.
+
+import { expect, it } from "@effect/vitest";
+import { QUARK_LIMITS } from "@matter/sdk";
+import * as Effect from "effect/Effect";
+import { screenWithin } from "../src/screen.js";
+import { makeTwin, type Twin } from "../src/twin.js";
+
+const MOST = (QUARK_LIMITS.resultBytes * 3) / 4;
+const bytes = (data: string) => Buffer.byteLength(JSON.stringify(data));
+
+/** Halved until it fits, from all of it: the least to compare with. */
+const halved = ({ serializer, xterm }: Twin) => {
+  for (let kept = xterm.buffer.normal.baseY; ; kept = Math.floor(kept / 2)) {
+    const data = serializer.serialize({ scrollback: kept });
+    if (bytes(data) <= MOST) return kept;
+    if (kept === 0) return undefined;
+  }
+};
+
+/** What is kept of `twin`: its text, its lines above the screen, and the
+ * lines drawn to find it. */
+const fitted = (twin: Twin) => {
+  const { serializer, xterm } = twin;
+  const { baseY } = xterm.buffer.normal;
+  let drawn = 0;
+  let kept = 0;
+  const serialize: typeof serializer.serialize = (options) => {
+    const { range, scrollback = baseY } = options ?? {};
+    if (range) drawn += Number(range.end) - Number(range.start) + 1;
+    else {
+      kept = Math.min(scrollback, baseY);
+      drawn += kept + xterm.rows;
+    }
+    return serializer.serialize(options);
+  };
+  const data = screenWithin({
+    xterm,
+    serializer: Object.assign(Object.create(serializer), { serialize }),
+  });
+  return { data, kept, drawn };
+};
+
+interface Shape {
+  readonly cols?: number;
+  readonly rows?: number;
+  readonly scrollback?: number;
+}
+
+const holding = (text: string, { cols = 100, rows = 30, scrollback = 20_000 }: Shape = {}) =>
+  Effect.tap(makeTwin(cols, rows, scrollback), (twin) => twin.write(text));
+
+const lines = (count: number, line: (at: number) => string) =>
+  Array.from({ length: count }, (_, at) => `${line(at)}\r\n`).join("");
+
+const short = (at: number) => `${at} short`;
+/** Every cell a colour of its own. */
+const dense = (at: number) =>
+  `${Array.from({ length: 90 }, (_, x) => `\x1b[38;2;${x};${at % 256};9mx`).join("")}\x1b[0m`;
+const coloured = (at: number) =>
+  `${at} ${Array.from({ length: 12 }, (_, x) => `\x1b[3${(at + x) % 8}mwords\x1b[0m`).join(" ")}`;
+
+/** It fits, is what one drawing of its lines gives, and took little more. */
+const expectFitted = (twin: Twin) => {
+  const { data, kept, drawn } = fitted(twin);
+  if (data === undefined) throw new Error("Nothing was kept");
+  expect(bytes(data)).toBeLessThanOrEqual(MOST);
+  expect(data).toBe(twin.serializer.serialize({ scrollback: kept }));
+  // The screen twice, one line in ten, and what is kept.
+  expect(drawn).toBeLessThanOrEqual(1.1 * kept + 2 * twin.xterm.rows + 20);
+  return kept;
+};
+
+it.effect.each([
+  ["coloured lines", lines(20_000, coloured)],
+  ["short lines, then dense ones", lines(19_500, short) + lines(500, dense)],
+  ["dense lines, then short ones", lines(8_000, dense) + lines(500, short)],
+  ["a dense line in every ten", lines(20_000, (at) => (at % 10 === 0 ? dense(at) : short(at)))],
+  ["pictures between short lines", lines(20_000, (at) => (at % 500 < 40 ? dense(at) : short(at)))],
+  ["one line that never ends", '{"id":1,"name":"abc"},'.repeat(150_000)],
+  ["wide characters", lines(20_000, () => "漢字かな交じり文".repeat(6))],
+] as const)("%s: as much history as fits is kept, and little more drawn", ([, text]) =>
+  Effect.gen(function* () {
+    const twin = yield* holding(text);
+    expect(expectFitted(twin)).toBeGreaterThanOrEqual(0.75 * (halved(twin) ?? 0));
+  }),
+);
+
+it.effect.each([
+  ["short lines", lines(20_000, short)],
+  ["empty lines", lines(20_000, () => "")],
+  ["less than a screen", "$ "],
+] as const)("%s: a history that fits is kept whole", ([, text]) =>
+  Effect.gen(function* () {
+    const twin = yield* holding(text);
+    expect(expectFitted(twin)).toBe(twin.xterm.buffer.normal.baseY);
+  }),
+);
+
+it.effect("random histories keep three quarters of what halving keeps, or more", () =>
+  Effect.gen(function* () {
+    let seed = 11;
+    const below = (most: number) => {
+      seed = (seed * 16_807) % 2_147_483_647;
+      return seed % most;
+    };
+    const kinds = [
+      () => "",
+      () => "a".repeat(below(200)),
+      () => "漢字".repeat(below(60)),
+      () => `\x1b[4${below(8)}m\x1b[Kfilled\x1b[0m`,
+      () => `\x1b[3${below(8)}m${"b".repeat(below(100))}`,
+      () => "c".repeat(below(10_000)),
+      coloured,
+      dense,
+    ];
+    for (let history = 0; history < 12; history++) {
+      const run = 1 + below(600);
+      let text = "";
+      while (text.length < 8_000_000) {
+        const kind = kinds[below(kinds.length)] ?? short;
+        text += lines(1 + below(run), kind);
+      }
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const size = { cols: 40 + below(200), rows: 20 + below(40) };
+          const twin = yield* holding(text, { ...size, scrollback: 3_000 + below(17_000) });
+          const least = 0.75 * (halved(twin) ?? 0);
+          expect(expectFitted(twin), `history ${history}`).toBeGreaterThanOrEqual(least);
+        }),
+      );
+    }
+  }),
+);
+
+it.effect("a full-screen program's screen takes its room from the history", () =>
+  Effect.gen(function* () {
+    const screen = lines(99, dense);
+    const text = `${lines(20_000, coloured)}\x1b[?1049h${screen}`;
+    const twin = yield* holding(text, { rows: 100 });
+    const kept = expectFitted(twin);
+    expect(kept).toBeGreaterThan(0);
+    yield* twin.write("\x1b[?1049l");
+    expect(expectFitted(twin)).toBeGreaterThan(kept);
+  }),
+);
+
+it.effect("with no scrollback the screen alone is kept", () =>
+  Effect.gen(function* () {
+    const twin = yield* holding(lines(1_000, coloured), { scrollback: 0 });
+    expect(expectFitted(twin)).toBe(0);
+    expect(fitted(twin).data).toContain("999 ");
+  }),
+);
+
+it.effect("a screen too large by itself is found out without drawing its history", () =>
+  Effect.gen(function* () {
+    const wide = (at: number) =>
+      Array.from({ length: 1_000 }, (_, x) => `\x1b[38;2;${x % 256};${at % 256};9mx`).join("");
+    const twin = yield* holding(lines(1_000, wide), { cols: 1_000, rows: 200 });
+    const { data, drawn } = fitted(twin);
+    expect(data).toBeUndefined();
+    expect(drawn).toBeLessThanOrEqual(2 * 200 + 20);
+  }),
+);

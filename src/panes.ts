@@ -73,7 +73,7 @@ export const feeding = <E>(parts: Parts, publish: (feed: Feed) => Effect.Effect<
 export const screen = (parts: Parts) =>
   Effect.gen(function* () {
     const { twin } = parts;
-    const data = screenWithin(twin.serializer, twin.xterm.options.scrollback ?? 0);
+    const data = screenWithin(twin);
     const tooLarge = data === undefined;
     yield* change(parts, (was) =>
       was.screenTooLarge === tooLarge ? was : { ...was, screenTooLarge: tooLarge },

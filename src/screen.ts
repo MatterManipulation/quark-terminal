@@ -3,9 +3,9 @@
 // agents read it. Pure reads of an xterm buffer; nothing here changes one.
 
 import { QUARK_LIMITS } from "@matter/sdk";
-import type { SerializeAddon } from "@xterm/addon-serialize";
 import type { IBuffer, IMarker } from "@xterm/headless";
 import type { Agent, BlockInfo, MarkAt } from "./model.js";
+import type { Twin } from "./twin.js";
 
 /** The most a kept or sent screen holds, as JSON, so within as many
  * characters, and what a snapshot's commands take: together within the most
@@ -43,12 +43,32 @@ export function infoOf(block: Block): BlockInfo {
   };
 }
 
+/** One line in this many is drawn to tell how many fit. */
+const MEASURED = 10;
+
+/** How many of the last lines above the screen should fit, a little under:
+ * drawing a long history only to leave most of it out holds up every terminal. */
+function likely({ serializer, xterm }: Pick<Twin, "serializer" | "xterm">): number {
+  const { baseY } = xterm.buffer.normal;
+  let room = 0.9 * SCREEN_BYTES - jsonBytes(serializer.serialize({ scrollback: 0 }));
+  for (let tens = 0; tens * MEASURED < baseY; tens++) {
+    // Not the same one of each ten, or output that repeats would mislead.
+    const up = tens * MEASURED + ((tens * 3) % MEASURED) + 1;
+    const line = Math.max(0, baseY - up);
+    const range = { start: line, end: line };
+    const data = serializer.serialize({ range, excludeAltBuffer: true, excludeModes: true });
+    room -= MEASURED * jsonBytes(data);
+    if (room < 0) return tens * MEASURED;
+  }
+  return baseY;
+}
+
 /** The screen and scrollback as text with its colours, within `SCREEN_BYTES`,
- * as much scrollback as fits; undefined when the screen alone doesn't, a wide
- * one with every cell coloured. It is whole sequences, so it ends in ground. */
-export function screenWithin(serializer: SerializeAddon, scrollback: number): string | undefined {
-  for (let kept = scrollback; ; kept = Math.floor(kept / 2)) {
-    const data = serializer.serialize({ scrollback: kept });
+ * about as much scrollback as fits; undefined when the screen alone doesn't, a
+ * wide one with every cell coloured. It is whole sequences, so it ends in ground. */
+export function screenWithin(twin: Pick<Twin, "serializer" | "xterm">): string | undefined {
+  for (let kept = likely(twin); ; kept = Math.floor(kept / 2)) {
+    const data = twin.serializer.serialize({ scrollback: kept });
     if (jsonBytes(data) <= SCREEN_BYTES) return data;
     if (kept === 0) return undefined;
   }
