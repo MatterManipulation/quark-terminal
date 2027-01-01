@@ -11,6 +11,7 @@ import {
   readFile,
   rename,
   rm,
+  stat,
   truncate,
   writeFile,
 } from "node:fs/promises";
@@ -49,16 +50,17 @@ interface Change {
   readonly data: Buffer;
 }
 
-/** `text` as the file at `path`, in one step. */
+/** `text` as the file at `path`, in one step. On the disk before it has the
+ * name: a power cut would leave the name with nothing in it. */
 const put = (path: string, text: string | Buffer) =>
   Effect.andThen(
-    file(() => writeFile(`${path}.new`, text, { mode: 0o600 })),
+    file(() => writeFile(`${path}.new`, text, { mode: 0o600, flush: true })),
     file(() => rename(`${path}.new`, path)),
   );
 
-/** The file at `path`; undefined when there is none. */
-const readIfThere = (path: string) =>
-  file(() => readFile(path)).pipe(
+/** What `work` answers of a file; undefined when there is none. */
+const ifThere = <A>(work: () => Promise<A>) =>
+  file(work).pipe(
     Effect.catch((error) =>
       (error.cause as NodeJS.ErrnoException).code === "ENOENT"
         ? Effect.succeed(undefined)
@@ -74,20 +76,31 @@ export const openScreens = (folder: string): Effect.Effect<Screens> =>
     // There only while the screen's own file is being changed, and says to what.
     const changing = (id: string) => join(folder, `${id}.change`);
     const changeOf = (id: string) =>
-      Effect.map(readIfThere(changing(id)), (bytes): Change | undefined => {
-        const [head, over, length] =
-          /^(\d+) (\d+)\n/.exec(bytes?.toString("latin1", 0, 40) ?? "") ?? [];
-        const data = bytes?.subarray(head?.length);
-        // One a power cut left without all its bytes was never begun.
-        return data && data.length === Number(length) ? { over: Number(over), data } : undefined;
-      });
-    /** Makes the file what its change says; again from the start, if stopped. */
+      Effect.map(
+        ifThere(() => readFile(changing(id))),
+        (bytes): Change | undefined => {
+          const [head, over, length] =
+            /^(\d+) (\d+)\n/.exec(bytes?.toString("latin1", 0, 40) ?? "") ?? [];
+          const data = bytes?.subarray(head?.length);
+          // One a power cut left without all its bytes was never begun.
+          return data && data.length === Number(length) ? { over: Number(over), data } : undefined;
+        },
+      );
+    const sizeOf = (id: string) =>
+      Effect.map(
+        ifThere(() => stat(screen(id))),
+        (found) => found?.size ?? 0,
+      );
+    /** Makes the file what its change says; again from the start, if stopped.
+     * Of a file damaged since, shorter or gone, what is there stays before it. */
     const finish = (id: string, { over, data }: Change) =>
       Effect.gen(function* () {
-        if (over === 0) yield* put(screen(id), data);
+        const at = Math.min(over, yield* sizeOf(id));
+        if (at === 0) yield* put(screen(id), data);
         else {
-          yield* file(() => truncate(screen(id), over));
-          yield* file(() => appendFile(screen(id), data));
+          yield* file(() => truncate(screen(id), at));
+          // On the disk before its change is gone.
+          yield* file(() => appendFile(screen(id), data, { flush: true }));
         }
         yield* file(() => rm(changing(id), { force: true }));
       });
@@ -109,7 +122,7 @@ export const openScreens = (folder: string): Effect.Effect<Screens> =>
     return {
       read: (id) =>
         Effect.gen(function* (): Effect.fn.Return<Kept, UnknownError> {
-          const bytes = yield* readIfThere(screen(id));
+          const bytes = yield* ifThere(() => readFile(screen(id)));
           const change = yield* changeOf(id);
           const data = change
             ? Buffer.concat([(bytes ?? Buffer.alloc(0)).subarray(0, change.over), change.data])
@@ -134,6 +147,11 @@ export const openScreens = (folder: string): Effect.Effect<Screens> =>
             yield* file(() => writeFile(tooLarge(id), "", { mode: 0o600 }));
             return true;
           }
+          // Damaged as Terminal runs, it is kept whole next, from the terminal.
+          if (over > (yield* sizeOf(id)))
+            return yield* Effect.fail(
+              new UnknownError(undefined, "The kept screen was cut short."),
+            );
           // In place of a change that failed partway too: a whole screen needs
           // nothing of the file.
           const data = Buffer.from(text);

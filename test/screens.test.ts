@@ -2,7 +2,7 @@
 // what is read then is the screen as it was before or as it is after, whole,
 // and nothing else of it stays on the disk.
 
-import { readdir, readFile, writeFile } from "node:fs/promises";
+import { readdir, readFile, rm, truncate, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
@@ -17,6 +17,8 @@ const disk = vi.hoisted(() => ({
   at: Number.POSITIVE_INFINITY,
   half: false,
   killed: false,
+  /** What was written and is only promised to the disk. */
+  unflushed: [] as string[],
 }));
 
 vi.mock("node:fs/promises", async (importActual) => {
@@ -29,7 +31,17 @@ vi.mock("node:fs/promises", async (importActual) => {
       if (n === disk.at && disk.half) await half?.(...args);
       throw new Error("The disk took no more.");
     };
-  type Write = (path: string, data: string | Buffer, options?: object) => Promise<void>;
+  type Write = (
+    path: string,
+    data: string | Buffer,
+    options?: { flush?: boolean },
+  ) => Promise<void>;
+  const noted =
+    (write: Write): Write =>
+    (path, data, options) => {
+      if (!options?.flush) disk.unflushed.push(path);
+      return write(path, data, options);
+    };
   const halved =
     (write: Write): Write =>
     (path, data, options) =>
@@ -37,8 +49,8 @@ vi.mock("node:fs/promises", async (importActual) => {
   const [write, append] = [real.writeFile as Write, real.appendFile as Write];
   return {
     ...real,
-    writeFile: stopping(write, halved(write)),
-    appendFile: stopping(append, halved(append)),
+    writeFile: stopping(noted(write), halved(write)),
+    appendFile: stopping(noted(append), halved(append)),
     truncate: stopping(real.truncate),
     rename: stopping(real.rename),
     rm: stopping(real.rm),
@@ -149,6 +161,50 @@ it.effect("a change that still can't be finished as Terminal starts is read all 
     const again = yield* openScreens(folder);
     Object.assign(disk, works);
     expect(yield* again.read("t0")).toEqual({ kind: "screen", data: after });
+  }),
+);
+
+it.effect("all a screen's keeping writes is on the disk before the next step counts on it", () =>
+  Effect.gen(function* () {
+    for (const save of Object.values(SAVES)) {
+      disk.unflushed = [];
+      yield* keptThrough(save, {});
+      expect(disk.unflushed).toEqual([]);
+    }
+  }),
+);
+
+it.effect("a screen's file cut short or gone is never filled up with what it didn't hold", () =>
+  Effect.gen(function* () {
+    const [after, over] = SAVES["its new lines and screen"];
+    const data = textOf(after, over);
+    const half = "line 日本\r\n".repeat(20);
+    for (const left of [half, undefined])
+      for (const diskDies of [false, true]) {
+        const folder = yield* homeWith();
+        const file = join(folder, "t0.ans");
+        const screens = yield* openScreens(folder);
+        yield* screens.keep("t0", BEFORE, 0);
+        yield* Effect.promise(() =>
+          left === undefined ? rm(file) : truncate(file, Buffer.byteLength(left)),
+        );
+        const damaged = yield* everythingIn(folder);
+        // As Terminal runs nothing is added to it: the terminal has all of it.
+        expect(yield* screens.keep("t0", data, over)).toBe(false);
+        expect(yield* everythingIn(folder)).toEqual(damaged);
+        // As it starts, what is really there and the change are all there is.
+        yield* Effect.promise(() =>
+          writeFile(join(folder, "t0.change"), `${over} ${Buffer.byteLength(data)}\n${data}`),
+        );
+        Object.assign(disk, works, diskDies && { at: 1, killed: true });
+        const again = yield* openScreens(folder);
+        const read = yield* again.read("t0");
+        Object.assign(disk, works);
+        expect(read).toEqual({ kind: "screen", data: `${left ?? ""}${data}` });
+        if (!diskDies) expect((yield* everythingIn(folder)).names).toEqual(["t0.ans"]);
+        expect(yield* again.keep("t0", AGAIN, 0)).toBe(true);
+        expect(yield* again.read("t0")).toEqual({ kind: "screen", data: AGAIN });
+      }
   }),
 );
 
