@@ -20,6 +20,7 @@ import { piecesOf } from "../src/pieces.js";
 import { terminalsService } from "../src/service.js";
 import { cardTop, clearUnder } from "./card-top.js";
 import type { Shown } from "./catch-up.js";
+import type { KeptScreens } from "./kept-screens.js";
 import { useDrawnLane } from "./lane.js";
 import { linksIn } from "./pane-links.js";
 import { pasteClipboard, previews, readClipboard, refused } from "./pane-paste.js";
@@ -55,11 +56,14 @@ export function useVisible(host: RefObject<HTMLElement | null>): boolean {
   return onScreen && drawn;
 }
 
-/** The pane's screen, made once its element is there and gone with it. Its
+/** The pane's screen, made once its element is there and gone with it, unless
+ * its window keeps it for the terminal's next pane, which goes on with it. Its
  * look follows the person's settings and appearance. */
 export function useScreen(
   host: RefObject<HTMLDivElement | null>,
   made: {
+    id: string;
+    kept: KeptScreens | undefined;
     settings: Look;
     look: ReturnType<typeof useLook>;
     cwd(): string;
@@ -67,19 +71,23 @@ export function useScreen(
     onTyped(data: string): void;
   },
 ): PaneScreen | undefined {
-  const { settings, look } = made;
+  const { id, kept, settings, look } = made;
   const [screen, setScreen] = useState<PaneScreen>();
   const cwd = useEffectEvent(made.cwd);
   const onMark = useEffectEvent(made.onMark);
   const onTyped = useEffectEvent(made.onTyped);
   const copiesOnSelect = useEffectEvent(() => settings.copyOnSelect);
-  const drawHere = useEffectEvent((element: HTMLElement) =>
-    paneScreen(
-      draw(element, settings, look),
+  const drawHere = useEffectEvent((element: HTMLElement): PaneScreen => {
+    const mine = [
       () => cwd(),
-      (block, mark) => onMark(block, mark),
-    ),
-  );
+      (block: BlockInfo, mark: HTMLElement) => onMark(block, mark),
+    ] as const;
+    const back = kept?.take(id);
+    if (!back) return paneScreen(draw(element, settings, look), ...mine);
+    back.goOn(...mine);
+    if (back.term.element) element.append(back.term.element);
+    return back;
+  });
   useEffect(() => {
     if (!host.current) return;
     const element = host.current;
@@ -101,10 +109,11 @@ export function useScreen(
     setScreen(now);
     return () => {
       for (const each of listening) each.dispose();
-      now.dispose();
+      if (kept) kept.leave(id, now);
+      else now.dispose();
       setScreen(undefined);
     };
-  }, [host]);
+  }, [host, id, kept]);
   return screen;
 }
 
@@ -180,11 +189,15 @@ export function useFit(
   const { id, pane: me, focused } = pane;
   const resize = useDrawnLane(useCall(terminalsService.resize).run);
   const claimed = useDrawnLane(useCall(terminalsService.claim).run);
+  // The first always goes: a kept screen has the size it left with, and
+  // another window may have sized its terminal since.
+  const sent = useRef(false);
   // Whether it took is the feed's to say: it names the pane that sizes it.
   const fitNow = useCallback(() => {
     const size = screen?.fit.proposeDimensions();
     if (!screen || !size || !Number.isFinite(size.cols) || size.cols < 2 || size.rows < 1) return;
-    if (size.cols === screen.term.cols && size.rows === screen.term.rows) return;
+    if (sent.current && size.cols === screen.term.cols && size.rows === screen.term.rows) return;
+    sent.current = true;
     void resize({ id, pane: me, cols: size.cols, rows: size.rows });
   }, [screen, resize, id, me]);
   // The size it has once it has held `SETTLE_MS`, whichever changed it.

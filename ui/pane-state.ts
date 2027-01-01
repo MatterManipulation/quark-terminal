@@ -18,6 +18,7 @@ import { typedPaths } from "../src/quoting.js";
 import { commands, terminalsService } from "../src/service.js";
 import { shellKind } from "../src/shells.js";
 import { type Heard, type Shown, useCatchUp } from "./catch-up.js";
+import type { KeptScreens } from "./kept-screens.js";
 import { useAway, useFit, useKeys, usePaste, useScreen, useVisible } from "./pane-hooks.js";
 import { isEnded } from "./rows.js";
 import { useLookSettings } from "./settings.js";
@@ -37,6 +38,8 @@ export interface PaneProps {
   onFocus(): void;
   /** Start again, choosing another folder when its own is gone. */
   onRestart(): void;
+  /** Where its window keeps the screens of panes that left. */
+  kept?: KeptScreens;
   /** What Terminal's own window offers on a terminal; a pane held in another
    * quark has none of it. */
   window?: WindowActions;
@@ -71,6 +74,8 @@ export function useDrawn(
   const away = useComputer()?.reached === false;
   const send = useKeys(row.id, me, away, setProblem);
   const screen = useScreen(host, {
+    id: row.id,
+    kept: props.kept,
     settings,
     look,
     cwd: () => row.cwd,

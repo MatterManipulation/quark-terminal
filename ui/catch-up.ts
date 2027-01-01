@@ -44,6 +44,10 @@ const couldNotDraw = (): Shown => ({
 const reachedBy = (answer: Pull) =>
   answer.kind === "snapshot" ? answer.seq : answer.steps.at(-1)?.seq;
 
+/** The most steps a pane goes on by on a screen kept from before it: as many
+ * as its terminal holds. */
+export const STEPS_BACK = 4_096;
+
 /** A pane's pulls: `want` the step its feed says the stream has reached, with
  * the steps it carries, and it pulls until it is drawn to that step, or an
  * answer brings nothing and no other step was wanted meanwhile; `want` with
@@ -60,6 +64,15 @@ export function catchUp<E extends Shown>(pane: {
   let carried: readonly Step[] = [];
   let pulling = false;
   let stopped = false;
+  /** It has drawn an answer: what its screen shows is no longer another's. */
+  let begun = false;
+  /** The step to ask from: undefined for the whole screen, as when a screen
+   * kept from before this pane is far behind. */
+  const askFrom = async () => {
+    const at = await screen.cursor();
+    const far = !begun && at !== undefined && wanted !== undefined && wanted - at > STEPS_BACK;
+    return far ? undefined : at;
+  };
   /** Stops reading, said on the pane; the next asks for the whole screen. */
   const stopsWith = (problem: Shown, cause?: unknown) => {
     heard({ kind: "failed", problem, ...(cause === undefined ? {} : { cause }) });
@@ -81,7 +94,7 @@ export function catchUp<E extends Shown>(pane: {
     pulling = true;
     try {
       while (!stopped && wanted !== undefined) {
-        const from = await screen.cursor();
+        const from = await askFrom();
         // Said again, as when only who sizes the terminal changed.
         if (from === wanted) return;
         const asked = wanted;
@@ -97,6 +110,7 @@ export function catchUp<E extends Shown>(pane: {
         // Steps carried before a whole screen may be another run's.
         if (answer.value.kind === "snapshot") carried = [];
         await screen.draw(answer.value);
+        begun = true;
         heard({ kind: "drawn", unavailable: screen.unavailable() });
         // Caught up: drawn as far as the feed has said, or nothing new, unless
         // the feed moved while it was asked. A pane that must start over (`at`

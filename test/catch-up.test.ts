@@ -9,7 +9,7 @@ import { SearchAddon } from "@xterm/addon-search";
 import { Terminal } from "@xterm/xterm";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { Pull, Step } from "../src/model.js";
-import { catchUp, type Heard, STOPPED_READING } from "../ui/catch-up.js";
+import { catchUp, type Heard, STEPS_BACK, STOPPED_READING } from "../ui/catch-up.js";
 import { paneScreen } from "../ui/pane-screen.js";
 
 beforeEach(() => {
@@ -225,6 +225,77 @@ test("a pane seen again asks from the step it drew, even mid-draw: nothing lost 
   expect(second.afters()).toEqual([2]);
   await second.answer(printed([3, "c"]));
   expect(shown(screen)).toBe("abc");
+});
+
+test("a new pane on a kept screen goes on from it when little was printed, else draws it whole", async () => {
+  const screen = screenOf();
+  const last = asked();
+  const left = catchUp({ ask: last.ask, screen, heard: () => undefined });
+  left.want(1);
+  await settled();
+  await last.answer(snapshot(1, "a"));
+  left.stop();
+  const near = asked();
+  const back = catchUp({ ask: near.ask, screen, heard: () => undefined });
+  back.want(1 + STEPS_BACK);
+  await settled();
+  expect(near.afters()).toEqual([1]);
+  await near.answer(printed([1 + STEPS_BACK, "b"]));
+  // In sight, a pane far behind goes on as it did.
+  const further = 1_000 + STEPS_BACK;
+  back.want(further);
+  await settled();
+  expect(near.afters()).toEqual([1, 1 + STEPS_BACK]);
+  await near.answer(printed([further, "c"]));
+  expect(shown(screen)).toBe("abc");
+  back.stop();
+  const far = asked();
+  catchUp({ ask: far.ask, screen, heard: () => undefined }).want(further + 1 + STEPS_BACK);
+  await settled();
+  expect(far.afters()).toEqual([undefined]);
+  await far.answer(snapshot(further + 1 + STEPS_BACK, "whole"));
+  expect(shown(screen)).toBe("whole");
+});
+
+test("a kept screen far behind is asked for whole again when its first pull is taken away", async () => {
+  const screen = screenOf();
+  const last = asked();
+  const left = catchUp({ ask: last.ask, screen, heard: () => undefined });
+  left.want(1);
+  await settled();
+  await last.answer(snapshot(1, "a"));
+  left.stop();
+  const terminal = asked();
+  catchUp({ ask: terminal.ask, screen, heard: () => undefined }).want(2 + STEPS_BACK);
+  await settled();
+  await terminal.answer({ ok: false, reason: "interrupted" });
+  expect(terminal.afters()).toEqual([undefined, undefined]);
+  await terminal.answer(snapshot(2 + STEPS_BACK, "whole"));
+  expect(shown(screen)).toBe("whole");
+});
+
+test("a kept screen whose last answer was drawn in part is drawn whole for the next pane", async () => {
+  const screen = screenOf();
+  const first = asked();
+  const left = catchUp({ ask: first.ask, screen, heard: () => undefined });
+  left.want(1);
+  await settled();
+  await first.answer(snapshot(1, "a"));
+  vi.spyOn(screen.term, "write").mockImplementationOnce(() => {
+    throw new Error("Bad sequence");
+  });
+  left.want(2);
+  await settled();
+  // The pane leaves as its last answer is being drawn.
+  first.calls.at(-1)?.answer({ ok: true, value: printed([2, "b"]) });
+  await Promise.resolve();
+  await Promise.resolve();
+  left.stop();
+  await settled();
+  const second = asked();
+  catchUp({ ask: second.ask, screen, heard: () => undefined }).want(2);
+  await settled();
+  expect(second.afters()).toEqual([undefined]);
 });
 
 test("a screen too large to send is said, takes nothing, and is asked for whole once it changes", async () => {
