@@ -43,22 +43,30 @@ export function infoOf(block: Block): BlockInfo {
   };
 }
 
-/** One line in this many is drawn to tell how many fit. */
-const MEASURED = 10;
+/** Of each `STRETCH` lines, `MEASURED` are drawn to tell how many fit. */
+const STRETCH = 40;
+const MEASURED = 4;
 
 /** How many of the last lines above the screen should fit, a little under:
  * drawing a long history only to leave most of it out holds up every terminal. */
 function likely({ serializer, xterm }: Pick<Twin, "serializer" | "xterm">): number {
   const { baseY } = xterm.buffer.normal;
+  const bytesOf = (start: number, end: number) => {
+    const range = { start, end };
+    return jsonBytes(serializer.serialize({ range, excludeAltBuffer: true, excludeModes: true }));
+  };
   let room = 0.9 * SCREEN_BYTES - jsonBytes(serializer.serialize({ scrollback: 0 }));
-  for (let tens = 0; tens * MEASURED < baseY; tens++) {
-    // Not the same one of each ten, or output that repeats would mislead.
-    const up = tens * MEASURED + ((tens * 3) % MEASURED) + 1;
-    const line = Math.max(0, baseY - up);
-    const range = { start: line, end: line };
-    const data = serializer.serialize({ range, excludeAltBuffer: true, excludeModes: true });
-    room -= MEASURED * jsonBytes(data);
-    if (room < 0) return tens * MEASURED;
+  if (room <= 0) return 0;
+  for (let nth = 0; nth * STRETCH + MEASURED < baseY; nth++) {
+    const kept = nth * STRETCH;
+    // At no regular place in its stretch, or output that repeats would mislead.
+    const up = kept + Math.floor(STRETCH * ((nth * nth * 0.618034) % 1));
+    const start = Math.max(0, baseY - 1 - MEASURED - up);
+    // Less a line alone: each drawing sets its first colours and the cursor's.
+    const each = (bytesOf(start, start + MEASURED) - bytesOf(start, start)) / MEASURED;
+    const lines = Math.min(STRETCH, baseY - kept);
+    if (each * lines > room) return kept + Math.floor(room / each);
+    room -= each * lines;
   }
   return baseY;
 }
@@ -67,10 +75,13 @@ function likely({ serializer, xterm }: Pick<Twin, "serializer" | "xterm">): numb
  * about as much scrollback as fits; undefined when the screen alone doesn't, a
  * wide one with every cell coloured. It is whole sequences, so it ends in ground. */
 export function screenWithin(twin: Pick<Twin, "serializer" | "xterm">): string | undefined {
-  for (let kept = likely(twin); ; kept = Math.floor(kept / 2)) {
+  for (let kept = likely(twin); ; ) {
     const data = twin.serializer.serialize({ scrollback: kept });
-    if (jsonBytes(data) <= SCREEN_BYTES) return data;
+    const bytes = jsonBytes(data);
+    if (bytes <= SCREEN_BYTES) return data;
     if (kept === 0) return undefined;
+    // As many as fit were each as long, less a little.
+    kept = Math.floor((kept * 0.9 * SCREEN_BYTES) / bytes);
   }
 }
 

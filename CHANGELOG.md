@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- While a terminal prints behind a history too long to save whole, typing in another one, or an agent reading it, waits about 0.1 seconds at most, not 0.8 (50,000 lines) or 0.2 (the usual 10,000, in a wide window full of colour) every 3 seconds. Such a terminal also shows sooner when you go to it, mostly with more of its history.
+- While a terminal prints behind a history too long to save whole, typing in another one, or an agent reading it, waits 0.1 to 0.15 seconds about every 3 seconds, not 0.8 (50,000 lines) or 0.2 (the usual 10,000, in a wide window full of colour). Such a terminal also shows sooner when you go to it, mostly with more of its history.
 - A terminal running PowerShell 7.3 or later takes your commands: it printed a new prompt over and over and took none. Each command you type is a block with its output and status, as in the other shells.
 - A command you let an agent run no longer has its card over its output at the prompt while it runs; the card in the conversation shows that it runs, with its last lines.
 - With Terminal on more than one computer, the sidebar lists each computer's terminals under its name, with a **+** that opens a new terminal there. A computer that can't be reached keeps its terminals listed, dimmed. With one computer nothing changes.

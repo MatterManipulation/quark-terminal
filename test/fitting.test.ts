@@ -61,14 +61,17 @@ const dense = (at: number) =>
 const coloured = (at: number) =>
   `${at} ${Array.from({ length: 12 }, (_, x) => `\x1b[3${(at + x) % 8}mwords\x1b[0m`).join(" ")}`;
 
-/** It fits, is what one drawing of its lines gives, and took little more. */
-const expectFitted = (twin: Twin) => {
+/** Colours a diff or a prompt leaves on: long to set, and set once. */
+const HELD = "\x1b[38;2;210;255;210;48;2;118;148;118;1;3;4m";
+
+/** It fits, is what one drawing of its lines gives, and took little more:
+ * `most` times what is kept, and the screen for each drawing. */
+const expectFitted = (twin: Twin, most = 1.15) => {
   const { data, kept, drawn } = fitted(twin);
   if (data === undefined) throw new Error("Nothing was kept");
   expect(bytes(data)).toBeLessThanOrEqual(MOST);
   expect(data).toBe(twin.serializer.serialize({ scrollback: kept }));
-  // The screen twice, one line in ten, and what is kept.
-  expect(drawn).toBeLessThanOrEqual(1.1 * kept + 2 * twin.xterm.rows + 20);
+  expect(drawn).toBeLessThanOrEqual(most * kept + 4 * twin.xterm.rows + 20);
   return kept;
 };
 
@@ -80,10 +83,13 @@ it.effect.each([
   ["pictures between short lines", lines(20_000, (at) => (at % 500 < 40 ? dense(at) : short(at)))],
   ["one line that never ends", '{"id":1,"name":"abc"},'.repeat(150_000)],
   ["wide characters", lines(20_000, () => "漢字かな交じり文".repeat(6))],
-] as const)("%s: as much history as fits is kept, and little more drawn", ([, text]) =>
+] as const)("%s: as much history as fits is kept, and little more drawn", ([name, text]) =>
   Effect.gen(function* () {
     const twin = yield* holding(text);
-    expect(expectFitted(twin)).toBeGreaterThanOrEqual(0.75 * (halved(twin) ?? 0));
+    // Of large pictures too many lines are taken, now and then: drawn twice.
+    expect(
+      expectFitted(twin, name.startsWith("pictures") ? 2.6 : undefined),
+    ).toBeGreaterThanOrEqual(0.85 * (halved(twin) ?? 0));
   }),
 );
 
@@ -91,6 +97,14 @@ it.effect.each([
   ["short lines", lines(20_000, short)],
   ["empty lines", lines(20_000, () => "")],
   ["less than a screen", "$ "],
+  [
+    "colours held over many lines",
+    lines(20_000, (at) => `${at % 100 ? "" : HELD}  const value = ${at};`),
+  ],
+  [
+    "a coloured prompt under short lines",
+    `${lines(20_000, (at) => short(at).padEnd(95, "."))}${HELD}$ `,
+  ],
 ] as const)("%s: a history that fits is kept whole", ([, text]) =>
   Effect.gen(function* () {
     const twin = yield* holding(text);
@@ -98,7 +112,32 @@ it.effect.each([
   }),
 );
 
-it.effect("random histories keep three quarters of what halving keeps, or more", () =>
+it.effect.each([
+  [20, 1],
+  [20, 2],
+  [100, 1],
+  [100, 10],
+] as const)(
+  "output that repeats every %i lines, %i of them dense, keeps as much",
+  ([every, many]) =>
+    Effect.gen(function* () {
+      for (let place = 0; place < every; place += every / 10) {
+        const text = lines(20_000, (at) =>
+          (at + place) % every < many ? dense(at) : coloured(at),
+        );
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            const twin = yield* holding(text);
+            // Now and then drawn once more, a little less of it.
+            const kept = expectFitted(twin, 2.6);
+            expect(kept, `at ${place}`).toBeGreaterThanOrEqual(0.85 * (halved(twin) ?? 0));
+          }),
+        );
+      }
+    }),
+);
+
+it.effect("random histories keep 85% of what halving keeps, or more", () =>
   Effect.gen(function* () {
     let seed = 11;
     const below = (most: number) => {
@@ -126,7 +165,7 @@ it.effect("random histories keep three quarters of what halving keeps, or more",
         Effect.gen(function* () {
           const size = { cols: 40 + below(200), rows: 20 + below(40) };
           const twin = yield* holding(text, { ...size, scrollback: 3_000 + below(17_000) });
-          const least = 0.75 * (halved(twin) ?? 0);
+          const least = 0.85 * (halved(twin) ?? 0);
           expect(expectFitted(twin), `history ${history}`).toBeGreaterThanOrEqual(least);
         }),
       );
@@ -162,5 +201,16 @@ it.effect("a screen too large by itself is found out without drawing its history
     const { data, drawn } = fitted(twin);
     expect(data).toBeUndefined();
     expect(drawn).toBeLessThanOrEqual(2 * 200 + 20);
+  }),
+);
+
+it.effect("a screen that leaves no room is kept alone, its history not measured", () =>
+  Effect.gen(function* () {
+    const wide = (at: number) =>
+      Array.from({ length: 690 }, (_, x) => `\x1b[38;2;${x % 256};${at % 256};9mx`).join("");
+    const twin = yield* holding(lines(1_000, short) + lines(199, wide), { cols: 1_000, rows: 200 });
+    const { data, kept, drawn } = fitted(twin);
+    expect(bytes(data ?? "")).toBeGreaterThan(0.9 * MOST);
+    expect({ kept, drawn }).toEqual({ kept: 0, drawn: 2 * 200 });
   }),
 );
