@@ -54,6 +54,21 @@ test("a web link ends where a link to a file starts, and after it none goes on",
   expect(linked.slice(-9)).toBe("---------");
 });
 
+// Each was meant to end the link, and xterm takes none of them as its end.
+test.each(["id=1;", "", "id=1"])(
+  "a web link ended wrongly, with %j, still ends where it is ended",
+  async (wrong) => {
+    const text = `${starts(WEB, "id=1")}web\x1b]8;${wrong}\x1b\\ on${ENDS} plain ${link(FILE, "b.ts")} end`;
+    const { shown, linked } = await drawn(text);
+    expect(shown).toBe("web on plain b.ts end");
+    expect(linked).toBe("web-on---------------".replace("b-o", "b o"));
+  },
+);
+
+test("a web link with a space before it, or in capitals, is one", async () => {
+  expect((await drawn(`${link(" HTTPS://example.com", "site")}`)).held).toBe(1);
+});
+
 test("a listing of thousands of linked names leaves nothing to go over", async () => {
   const names = Array.from({ length: 2_000 }, (_, n) => link(`${FILE}${n}`, `a${n}.ts`));
   expect((await drawn(names.join("\r\n"))).held).toBe(0);
