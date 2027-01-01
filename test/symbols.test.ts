@@ -10,7 +10,7 @@ import { runInNewContext } from "node:vm";
 import { brotliDecompressSync } from "node:zlib";
 import { expect, test, vi } from "vitest";
 import { DEFAULT_SETTINGS } from "../src/model.js";
-import { draw, loadSymbols } from "../ui/xterm.js";
+import { draw, loadSymbols, measureLate } from "../ui/xterm.js";
 
 const at = (path: string) => join(import.meta.dirname, "..", path);
 
@@ -121,24 +121,41 @@ test("a terminal closed while the symbols font hasn't come, which may be never, 
 
 test("an icon drawn before the symbols font came takes its own width once it is in", async () => {
   // jsdom lays nothing out: a character is 10 px wide, an icon 20 in the font
-  // that stands in and 13 in its own.
+  // that stands in and 13 in its own, and nothing has a width out of the page.
   let icon = 20;
   vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(16);
   vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockImplementation(function (
     this: HTMLElement,
   ) {
-    return 32 * (this.textContent?.includes("\uf115") ? icon : 10);
+    const root = this.getRootNode();
+    const there = root instanceof ShadowRoot ? root.host : this;
+    return !there.isConnected ? 0 : 32 * (this.textContent?.includes("\uf115") ? icon : 10);
   });
-  const element = document.body.appendChild(document.createElement("div"));
-  const { term, dispose } = draw(element, DEFAULT_SETTINGS, { theme: {}, font: "monospace" });
-  const spacing = () =>
-    [...element.querySelectorAll<HTMLElement>(".xterm-rows span")].find((span) =>
-      span.textContent?.includes("\uf115"),
-    )?.style.letterSpacing;
-  term.write("\uf115 src");
-  await vi.waitFor(() => expect(spacing()).toBe("-10px"));
+  const drawn = () => {
+    const element = document.body.appendChild(document.createElement("div"));
+    const { term, dispose } = draw(element, DEFAULT_SETTINGS, { theme: {}, font: "monospace" });
+    const spacing = () =>
+      [...element.querySelectorAll<HTMLElement>(".xterm-rows span")].find((span) =>
+        span.textContent?.includes("\uf115"),
+      )?.style.letterSpacing;
+    const between = () => element.querySelector<HTMLElement>(".xterm-rows")?.style.letterSpacing;
+    term.write("\uf115 src");
+    return { element, term, dispose, spacing, between };
+  };
+  const shown = drawn();
+  const away = drawn();
+  await vi.waitFor(() => expect([shown.spacing(), away.spacing()]).toEqual(["-10px", "-10px"]));
+  const before = away.between();
+  // The person is at another tab as it comes: this one's screen is kept, out of the page.
+  away.element.remove();
   icon = 13;
   arrive();
-  await vi.waitFor(() => expect(spacing()).toBe("-3px"));
-  dispose();
+  await vi.waitFor(() => expect(shown.spacing()).toBe("-3px"));
+  expect(away.between()).toBe(before);
+  document.body.append(away.element);
+  measureLate(away.term);
+  await vi.waitFor(() => expect(away.spacing()).toBe("-3px"));
+  expect(away.between()).toBe(before);
+  shown.dispose();
+  away.dispose();
 });

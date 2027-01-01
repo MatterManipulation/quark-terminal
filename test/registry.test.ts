@@ -21,7 +21,16 @@ import { SPLIT_CHILDREN, TABS_MAX, terminalsOf } from "../src/layout.js";
 import { Machine } from "../src/machine.js";
 import { terminalsService } from "../src/service.js";
 import { listSchema, type Saved } from "../src/stored.js";
-import { homeWith, launchIn, noPalette, opened, rowUntil, shells, started } from "./fixtures.js";
+import {
+  homeWith,
+  launchIn,
+  noPalette,
+  opened,
+  plainShell,
+  rowUntil,
+  shells,
+  started,
+} from "./fixtures.js";
 import { atPrompt, printing, type Script, scriptedProcesses } from "./scripted.js";
 import { storedJson } from "./stored.js";
 
@@ -325,16 +334,16 @@ describe("on the test's clock, over a scripted shell", () => {
       const { id } = yield* quark.call(terminalsService.create, {});
       yield* quark.call(terminalsService.resize, { id, pane: PANE, cols: 80, rows: 24 });
       yield* rowUntil(quark, id, (row) => row.status.state === "ended");
-      yield* quark.call(terminalsService.configure, { shell: "/bin/sh" });
+      yield* quark.call(terminalsService.configure, { shell: plainShell });
       yield* quark.call(terminalsService.restart, { id });
       const shellOf = Effect.map(
         quark.read(terminalsService.saved),
         ({ terminals }) => terminals.find((each) => each.id === id)?.shell,
       );
-      expect(yield* shellOf).toBe("/bin/sh");
+      expect(yield* shellOf).toBe(plainShell);
       yield* quark.restart;
-      expect(yield* shellOf).toBe("/bin/sh");
-      expect((yield* rowUntil(quark, id, () => true)).shell).toBe("/bin/sh");
+      expect(yield* shellOf).toBe(plainShell);
+      expect((yield* rowUntil(quark, id, () => true)).shell).toBe(plainShell);
     }),
   );
 

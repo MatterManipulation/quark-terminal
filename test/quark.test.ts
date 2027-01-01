@@ -5,7 +5,7 @@ import * as Cause from "effect/Cause";
 // chat's shell code block (the Shell hook).
 
 import { mkdir, readFile, realpath, symlink, writeFile } from "node:fs/promises";
-import { join, sep } from "node:path";
+import { basename, join, sep } from "node:path";
 import { expect, it } from "@effect/vitest";
 import { Gluons, Shell } from "@matter/sdk/backend";
 import type { RunQuarkOptions } from "@matter/testing";
@@ -15,8 +15,8 @@ import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import { terminal as publicTerminal } from "../public/terminal.js";
 import { terminalsService as terminal } from "../src/service.js";
-import { shellKind } from "../src/shells.js";
-import { homeWith, platform, shells, started } from "./fixtures.js";
+import { shellKind, shellTitle } from "../src/shells.js";
+import { homeWith, markedShell, plainShell, platform, shells, started } from "./fixtures.js";
 import { shellAt } from "./relay.js";
 import { storedJson } from "./stored.js";
 
@@ -47,7 +47,7 @@ const isolated = (
     );
   });
 
-const bash = shells.bash ?? "/bin/bash";
+const bash = markedShell;
 const usesBash = { "choices.json": storedJson({ shell: bash }) };
 const saved = [
   { id: "told001", name: "Docs", named: true, cwd: "/", shell: bash, cols: 80, rows: 24 },
@@ -141,8 +141,8 @@ it.effect("an agent allowed to read lists and reads terminals; opening asks its 
     });
     expect(yield* q.agent.call(terminal.list)).toEqual({
       terminals: [
-        { id: "told001", name: "Docs", folder: "/", shell: "bash", state: "ended" },
-        { id: "told002", name: "Server", folder: "/tmp", shell: "bash", state: "ended" },
+        { id: "told001", name: "Docs", folder: "/", shell: shellTitle(bash), state: "ended" },
+        { id: "told002", name: "Server", folder: "/tmp", shell: shellTitle(bash), state: "ended" },
       ],
     });
   }),
@@ -161,7 +161,7 @@ it.effect("an agent's open asks the person first, and their no opens nothing", (
 
 it.effect("an agent's open whose shell changes while the person is asked opens nothing", () =>
   Effect.gen(function* () {
-    // The person chooses sh in Terminal's settings while the card names bash.
+    // The person chooses another shell in Terminal's settings while the card names this one.
     const running = yield* Deferred.make<Effect.Success<ReturnType<typeof runQuark>>>();
     const q = yield* isolated({
       data: usesBash,
@@ -169,7 +169,7 @@ it.effect("an agent's open whose shell changes while the person is asked opens n
       answer: () =>
         Effect.gen(function* () {
           const quark = yield* Deferred.await(running);
-          yield* quark.call(terminal.configure, { shell: "/bin/sh" });
+          yield* quark.call(terminal.configure, { shell: plainShell });
           return "confirmed" as const;
         }).pipe(Effect.orDie),
     });
@@ -180,7 +180,7 @@ it.effect("an agent's open whose shell changes while the person is asked opens n
         onFailure: ({ code, message, guidance }) => ({ code, message, guidance }),
       }),
     );
-    expect(q.asked[0]?.input.rows).toContainEqual({ label: "Shell", value: "bash" });
+    expect(q.asked[0]?.input.rows).toContainEqual({ label: "Shell", value: shellTitle(bash) });
     expect(answer).toEqual({
       code: "SHELL_CHANGED",
       message: "Terminal's shell changed while you were asked, so nothing was opened.",
@@ -294,7 +294,7 @@ it.effect(
       expect(yield* q.call(terminal.nameTerminal, { id: "told002" })).toBe("Scratch files");
       expect(asked[0]?.purpose).toBe("Name a terminal");
       expect(asked[0]?.prompt).toContain("Its folder: tmp");
-      expect(asked[0]?.prompt).toContain(`Its shell: ${bash.split("/").at(-1)}`);
+      expect(asked[0]?.prompt).toContain(`Its shell: ${basename(bash)}`);
       // The window keeps it with rename: until then it keeps its name.
       const view = yield* q.read(terminal.view);
       expect(view.terminals.find((row) => row.id === "told002")?.name).toBe("Server");
@@ -549,8 +549,10 @@ it.effect("Run refuses before a terminal opens what it can tell beforehand", () 
     expect(yield* refusal("pwd")).toEqual(
       refused("The shell chosen in Terminal's settings isn't there anymore."),
     );
-    yield* q.call(terminal.configure, { shell: "/bin/sh" });
-    expect(yield* refusal("pwd")).toEqual(refused("Terminal can't run code in sh."));
+    yield* q.call(terminal.configure, { shell: plainShell });
+    expect(yield* refusal("pwd")).toEqual(
+      refused(`Terminal can't run code in ${shellTitle(plainShell)}.`),
+    );
     expect((yield* q.read(terminal.view)).terminals).toEqual([]);
     expect(q.opened).toEqual([]);
   }),

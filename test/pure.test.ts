@@ -20,7 +20,15 @@ import { piecesOf } from "../src/pieces.js";
 import { answerOf } from "../src/proposals.js";
 import { quotePath, typedPaths } from "../src/quoting.js";
 import { listedState } from "../src/read.js";
-import { integrates, launch, posixLocale, shellKind, shellsIn, shellTitle } from "../src/shells.js";
+import {
+  integrates,
+  launch,
+  posixLocale,
+  shellKind,
+  shellsIn,
+  shellTitle,
+  titledCommand,
+} from "../src/shells.js";
 import { views } from "../ui/views.js";
 
 describe("what can be a command", () => {
@@ -446,4 +454,21 @@ test("text cut into pieces is never cut inside a character", () => {
 
 test("Terminal has one window: an agent's open, Run and the palette go to the one the person has", () => {
   expect(views.terminals).toMatchObject({ oneWindow: true });
+});
+
+test("Command Prompt runs what its title says after its own path, and nothing at its prompt", () => {
+  const cmd = "C:\\Windows\\System32\\cmd.exe";
+  const ran = (title: string) => titledCommand(cmd, title);
+  expect(ran("")).toBeUndefined();
+  expect(ran(cmd)).toBeUndefined();
+  expect(ran("C:\\WINDOWS\\system32\\cmd.exe")).toBeUndefined();
+  expect(ran(`Administrator: ${cmd}`)).toBeUndefined();
+  expect(ran(`${cmd} - ping  -n 5 localhost`)).toBe("ping  -n 5 localhost");
+  expect(ran(`Administrator: ${cmd} - node server.js`)).toBe("node server.js");
+  expect(ran(`İnzibatçı: ${cmd} - node server.js`)).toBe("node server.js");
+  // A title a program gave it, and any other shell's.
+  expect(ran("npm run dev")).toBe("npm run dev");
+  expect(ran(`${cmd} (dev)`)).toBe(`${cmd} (dev)`);
+  expect(titledCommand("/bin/sh", "vim notes.md")).toBe("vim notes.md");
+  expect(titledCommand("/bin/sh", "")).toBeUndefined();
 });

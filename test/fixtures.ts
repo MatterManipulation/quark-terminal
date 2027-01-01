@@ -37,6 +37,15 @@ export const shells = {
   pwsh: shellAt("/opt/homebrew/bin/pwsh", "/usr/local/bin/pwsh", "/usr/bin/pwsh"),
 };
 
+const system32 = join(process.env.SystemRoot ?? "C:\\Windows", "System32");
+/** A shell this computer has that Terminal integrates, for tests that start
+ * none of it, and one it doesn't. */
+export const markedShell =
+  platform === "win32"
+    ? join(system32, "WindowsPowerShell", "v1.0", "powershell.exe")
+    : (shells.bash ?? "/bin/bash");
+export const plainShell = platform === "win32" ? join(system32, "cmd.exe") : "/bin/sh";
+
 /** Matter's processes with the relay's PTY, each write it takes told to `wrote`. */
 export const relayed = (wrote?: (data: string) => void) =>
   Effect.provideService(Processes, {
