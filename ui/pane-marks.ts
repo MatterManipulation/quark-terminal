@@ -108,15 +108,17 @@ export class PaneMarks {
     this.blocks.clear();
   }
 
-  /** Drops the oldest commands once past what the backend keeps. */
+  /** Lets go of the oldest commands, past as many as the backend keeps. They
+   * aren't in order here: a prompt nothing ran at comes after later commands. */
   private trim() {
-    for (const [id, block] of this.blocks) {
-      if (this.blocks.size <= BLOCKS_KEPT) break;
-      this.blocks.delete(id);
-      block.decoration?.dispose();
-      block.prompt?.dispose();
-      block.output?.dispose();
-      block.end?.dispose();
+    while (this.blocks.size > BLOCKS_KEPT) {
+      const oldest = Math.min(...this.blocks.keys());
+      const block = this.blocks.get(oldest);
+      this.blocks.delete(oldest);
+      block?.decoration?.dispose();
+      block?.prompt?.dispose();
+      block?.output?.dispose();
+      block?.end?.dispose();
     }
   }
 

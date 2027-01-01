@@ -205,12 +205,16 @@ const clear = (parts: Parts) =>
   Effect.gen(function* () {
     yield* parts.serial(
       Effect.gen(function* () {
+        // Under a full-screen program only its own screen is cleared: the
+        // commands' lines stay, and with them their markers.
+        const under = parts.twin.xterm.buffer.active.type === "alternate";
         parts.twin.clear();
-        yield* SubscriptionRef.update(parts.state, (was) => {
-          const { blocks, dropped } = clearBlocks(was.blocks);
-          for (const marker of dropped) marker.dispose();
-          return { ...was, blocks };
-        });
+        if (!under)
+          yield* SubscriptionRef.update(parts.state, (was) => {
+            const { blocks, dropped } = clearBlocks(was.blocks);
+            for (const marker of dropped) marker.dispose();
+            return { ...was, blocks };
+          });
         yield* SubscriptionRef.update(parts.log, (was) =>
           appended(was, (seq) => ({ kind: "clear", seq })),
         );

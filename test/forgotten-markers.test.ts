@@ -131,4 +131,30 @@ describe("twin markers", () => {
       yield* done();
     }),
   );
+
+  it.effect("a clear under a full-screen program leaves each command its own output", () =>
+    Effect.gen(function* () {
+      const { terminal, push, token, mark, done } = yield* liveScripted(1_000);
+      const osc = mark();
+      const command = (gen: number, line: string, printed: string) =>
+        `${osc(133, `A;cwd=/work;gen=${gen}`)}${osc(133, "B")}$ ${line}\r\n${osc(133, `C;cl=${line}`)}${printed}`;
+      yield* push(atPrompt(token(), 1, "/work"));
+      yield* push(`${command(2, "first", "one\r\n")}${osc(133, "D;0")}`);
+      yield* push(`${command(3, "full", "")}\x1b[?1049hits own screen\x1b]2;drawn\x07`);
+      yield* until(terminal, (s) => s.title === "drawn");
+      yield* terminal.clear;
+      yield* push(`\x1b[?1049lbye\r\n${osc(133, "D;0")}`);
+      const state = yield* until(terminal, (s) => s.blocks[s.blocks.length - 1]?.end !== undefined);
+      const printed = state.blocks
+        .filter((each) => each.command)
+        .map(({ id }) =>
+          outputOf(terminal.twin.xterm.buffer.normal, state.blocks, state.numbered, id),
+        );
+      expect(printed).toEqual([
+        { output: "one", truncated: false },
+        { output: "bye", truncated: false },
+      ]);
+      yield* done();
+    }),
+  );
 });
