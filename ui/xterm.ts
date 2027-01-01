@@ -180,6 +180,12 @@ function measureAgain(term: Terminal): void {
   term.options.fontFamily = font;
 }
 
+/** Measures a terminal drawn before the symbols font, once the font is in. One
+ * out of the page has no widths to measure: it waits until it is back. */
+export function measureLate(term: Terminal): void {
+  if (symbolsIn && term.element?.isConnected && unmeasured.delete(term)) measureAgain(term);
+}
+
 /** A drawn terminal's look as the person's settings and appearance are now. */
 export function restyle(
   term: Terminal,
@@ -248,8 +254,7 @@ export function loadSymbols(): Promise<boolean> {
   symbols = face.loaded.then(
     () => {
       symbolsIn = true;
-      for (const term of unmeasured) measureAgain(term);
-      unmeasured.clear();
+      for (const term of unmeasured) measureLate(term);
       return true;
     },
     () => {

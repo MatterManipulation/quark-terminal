@@ -26,7 +26,7 @@ import { linksIn } from "./pane-links.js";
 import { pasteClipboard, previews, readClipboard, refused } from "./pane-paste.js";
 import { type PaneScreen, paneScreen } from "./pane-screen.js";
 import { scrollsByTouch } from "./pane-touch.js";
-import { draw, type useLook } from "./xterm.js";
+import { draw, measureLate, type useLook } from "./xterm.js";
 
 /** The most one input call carries; a longer paste goes in pieces, in order. */
 const INPUT_PIECE = 128 * 1024;
@@ -86,6 +86,7 @@ export function useScreen(
     if (!back) return paneScreen(draw(element, settings, look), ...mine);
     back.goOn(...mine);
     if (back.term.element) element.append(back.term.element);
+    measureLate(back.term);
     return back;
   });
   useEffect(() => {

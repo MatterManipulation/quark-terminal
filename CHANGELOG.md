@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- On Windows, a Command Prompt waiting at its prompt no longer says it runs `C:\Windows\System32\cmd.exe`, in its tab, to agents and when you close it. While a command runs there, it says that command.
+- Text keeps its spacing when you go back to a tab you left before the font for a prompt's icons arrived; it was spread out for a moment.
 - Long terminal sessions stay quick after thousands of short commands: Terminal lets go of old commands' markers once it forgets them and clears them on Clear.
 - Typing no longer stalls while a spinner or a log keeps printing in terminals with long histories, and quitting then keeps every terminal's last screen: Terminal saves the new lines and the screen, not the whole history every 3 seconds.
 - An agent reads the end of a long output, is told what was left out and finds the lines it needs, so it asks you to run a command again less often. It also sees which commands ran in a terminal it may read.

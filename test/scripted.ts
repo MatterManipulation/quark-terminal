@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { Processes, type Pty } from "@matter/sdk/backend";
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
+import { escapeValue } from "../src/marks.js";
 import { DEFAULT_SETTINGS } from "../src/model.js";
 import { makeTerminal } from "../src/terminal.js";
 import { homeWith } from "./fixtures.js";
@@ -24,7 +25,7 @@ export const markWith = (token: string) => (ident: number, fields: string) =>
  * prompt `generation` in `cwd`, waiting for input. */
 export const atPrompt = (token: string, generation = 1, cwd = "/") => {
   const mark = markWith(token);
-  return `${mark(6973, "hello;shell=zsh;dispatch=1")}${mark(133, `A;cwd=${cwd};gen=${generation}`)}$ ${mark(133, "B")}`;
+  return `${mark(6973, "hello;shell=zsh;dispatch=1")}${mark(133, `A;cwd=${escapeValue(cwd)};gen=${generation}`)}$ ${mark(133, "B")}`;
 };
 
 /** Matter's processes, each PTY running `script`: the nth started prints

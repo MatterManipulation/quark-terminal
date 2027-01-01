@@ -48,6 +48,18 @@ export function shellTitle(program: string): string {
   );
 }
 
+/** What a shell without marks runs, as the title it gave its window says:
+ * nothing while the title is empty. Command Prompt's is its own path, with
+ * ` - ` and the command after it while one runs, and before it the word
+ * Windows adds for an administrator, in the person's language. */
+export function titledCommand(program: string, title: string): string | undefined {
+  if (shellKind(program) !== "cmd") return title || undefined;
+  const at = title.toLowerCase().indexOf(program.toLowerCase());
+  if (at < 0) return title || undefined;
+  const after = title.slice(at + program.length);
+  return (after.startsWith(" - ") && after.slice(3).trim()) || undefined;
+}
+
 /** Programs `/etc/shells` lists for logging in that aren't shells to type
  * into: they start one. */
 const MULTIPLEXERS = new Set(["screen", "tmux"]);
