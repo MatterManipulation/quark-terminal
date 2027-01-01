@@ -19,9 +19,10 @@ import type { Binding } from "./dispatch.js";
 import { TerminalEnded, type TooManyTerminals } from "./errors.js";
 import { appended, EMPTY, type Log } from "./log.js";
 import type { Agent, Feed, Pull } from "./model.js";
-import { feeding, feedNow, feedOpen, mayOwn, owns, pull, screen, shown } from "./panes.js";
+import { drawn, feeding, feedNow, feedOpen, mayOwn, owns, pull, screen, shown } from "./panes.js";
 import { change, liveOf, type Parts, type TerminalContext } from "./parts.js";
 import { print, send, settle, spawn } from "./running.js";
+import type { Drawn } from "./screen.js";
 import { dispatch } from "./sending.js";
 import { initial, type Life, type State } from "./state.js";
 import { makeTwin, type Twin } from "./twin.js";
@@ -82,8 +83,12 @@ export interface Terminal {
   readonly feeding: <E>(publish: (feed: Feed) => Effect.Effect<void, E>) => Effect.Effect<void, E>;
   /** Whether a pane shows it now: a feed of it is open. */
   readonly shown: Effect.Effect<boolean>;
-  /** Its screen to send or keep; undefined while it is too large to. */
+  /** Does `work` between two writes, its twin and log at the same step. */
+  readonly between: <A>(work: Effect.Effect<A>) => Effect.Effect<A>;
+  /** Its screen to send; undefined while it is too large to. */
   readonly screen: Effect.Effect<string | undefined>;
+  /** Its screen to keep; undefined while it is too large to. */
+  readonly drawn: Effect.Effect<Drawn | undefined>;
 }
 
 /** A terminal of `cols` by `rows` whose shell is `program`: a new one, about
@@ -119,7 +124,9 @@ export const makeTerminal = (
       log: parts.log,
       print: (data) => print(parts, data),
       shown: shown(parts),
+      between: parts.serial,
       screen: screen(parts),
+      drawn: drawn(parts),
       start: (cwd) =>
         Deferred.await(parts.sized).pipe(
           Effect.timeoutOption(FIRST_SIZE_MS),
@@ -197,7 +204,7 @@ const clear = (parts: Parts) =>
   Effect.gen(function* () {
     yield* parts.serial(
       Effect.gen(function* () {
-        parts.twin.xterm.clear();
+        parts.twin.clear();
         yield* SubscriptionRef.update(parts.state, (was) => {
           const { blocks, dropped } = clearBlocks(was.blocks);
           for (const marker of dropped) marker.dispose();

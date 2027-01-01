@@ -4,8 +4,9 @@
 
 import { QUARK_LIMITS } from "@matter/sdk";
 import type { SerializeAddon } from "@xterm/addon-serialize";
-import type { IBuffer, IMarker } from "@xterm/headless";
+import type { IBuffer, IMarker, Terminal as Xterm } from "@xterm/headless";
 import type { Agent, BlockInfo, MarkAt } from "./model.js";
+import type { Twin } from "./twin.js";
 
 /** The most a kept or sent screen holds, as JSON, so within as many
  * characters, and what a snapshot's commands take: together within the most
@@ -46,12 +47,78 @@ export function infoOf(block: Block): BlockInfo {
 /** The screen and scrollback as text with its colours, within `SCREEN_BYTES`,
  * as much scrollback as fits; undefined when the screen alone doesn't, a wide
  * one with every cell coloured. It is whole sequences, so it ends in ground. */
-export function screenWithin(serializer: SerializeAddon, scrollback: number): string | undefined {
-  for (let kept = scrollback; ; kept = Math.floor(kept / 2)) {
-    const data = serializer.serialize({ scrollback: kept });
-    if (jsonBytes(data) <= SCREEN_BYTES) return data;
+export const screenWithin = (serializer: SerializeAddon, scrollback: number) =>
+  within((kept) => serializer.serialize({ scrollback: kept }), scrollback);
+
+/** What `draw` makes of as much scrollback as fits. */
+function within<A>(draw: (scrollback: number) => A, scrollback: number): A | undefined {
+  for (let kept = scrollback; ; ) {
+    const data = draw(kept);
+    const bytes = jsonBytes(data);
+    if (bytes <= SCREEN_BYTES) return data;
     if (kept === 0) return undefined;
+    // As many as fit were each as long, less a little; half at most, so a
+    // screen that alone doesn't fit is soon found out.
+    kept = Math.floor(kept * Math.min(0.5, (0.9 * SCREEN_BYTES) / bytes));
   }
+}
+
+/** Where a full-screen program's screen starts in a serialized one. */
+const ALTERNATE = "\x1b[?1049h";
+
+/** `data`, serialized from `xterm`, with each screen's cursor put where it is:
+ * the serializer's own way back from a full last row ends a column short. Just
+ * past a full row it is left as it is: no sequence names that place. */
+export function withCursors(data: string, { buffer, cols }: Xterm): string {
+  const placed = ({ cursorX, cursorY }: IBuffer) =>
+    cursorX < cols ? `\x1b[${cursorY + 1};${cursorX + 1}H` : "";
+  const { active, normal } = buffer;
+  if (active.type === "normal") return data + placed(active);
+  return data.replace(ALTERNATE, placed(normal) + ALTERNATE) + placed(active);
+}
+
+/** A screen to keep, in the two parts its file has: `lines`, which nothing
+ * printed changes any more, and the `rest`, drawn again each time it is kept.
+ * Lines kept later go between the two. */
+export interface Drawn {
+  readonly lines: string;
+  readonly rest: string;
+  /** The row `rest` starts at. */
+  readonly end: number;
+}
+
+/** The screen from row `from` on. The `rest` is the screen and as much above it:
+ * of a screen alone the serializer leaves out the rows under its text, whatever
+ * their background, and it may give a row a screen further on the background of
+ * the one before. */
+export function drawnFrom({ serializer, xterm }: Twin, from: number): Drawn {
+  const { normal } = xterm.buffer;
+  let end = Math.max(from, normal.baseY - xterm.rows - 1);
+  while (end > from && normal.getLine(end)?.isWrapped) end--;
+  // Each part is drawn on an empty screen, as the serializer means it to be:
+  // from the line under the part before, this scrolls that one just out.
+  const under = `${"\n".repeat(xterm.rows - 1)}\x1b[H`;
+  const range = { start: from, end: end - 1 };
+  const above = { range, excludeAltBuffer: true, excludeModes: true };
+  const rest = serializer.serialize({ scrollback: normal.baseY - end });
+  return {
+    lines: end > from ? `${under}${serializer.serialize(above)}\x1b[0m\r\n` : "",
+    rest: under + withCursors(rest, xterm),
+    end,
+  };
+}
+
+/** The whole screen to keep, as much of its scrollback as fits; undefined when
+ * the screen alone doesn't. A line that fills it by itself is cut, and is all
+ * in the `rest`. */
+export function drawnWithin(twin: Twin): Drawn | undefined {
+  const { baseY } = twin.xterm.buffer.normal;
+  const drawn = within((kept) => drawnFrom(twin, baseY - kept), baseY);
+  if (drawn) return drawn;
+  const rest = screenWithin(twin.serializer, baseY);
+  return rest === undefined
+    ? undefined
+    : { lines: "", rest: withCursors(rest, twin.xterm), end: 0 };
 }
 
 /** The newest commands and their marks, as many as fit beside a screen, each

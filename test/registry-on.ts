@@ -94,22 +94,24 @@ export const screensOf = (keeping: Ref.Ref<Effect.Effect<unknown>>) =>
     const stopAsked = yield* Deferred.make<void>();
     const twoAtOnce = yield* Deferred.make<void>();
     const hold = Effect.flatten(Ref.get(keeping));
+    const keep = (_id: string, screen: string | undefined) =>
+      Effect.uninterruptibleMask((restore) =>
+        Effect.gen(function* () {
+          const now = yield* Ref.updateAndGet(writing, (n) => n + 1);
+          yield* Ref.update(most, (n) => Math.max(n, now));
+          if (now > 1) yield* Deferred.succeed(twoAtOnce, undefined);
+          if (Exit.hasInterrupts(yield* Effect.exit(restore(hold)))) {
+            yield* Deferred.succeed(stopAsked, undefined);
+            yield* hold;
+          }
+          yield* Ref.update(kept, (was) => [...was, screen]);
+          yield* Ref.update(writing, (n) => n - 1);
+          return true;
+        }),
+      );
     const screens: Screens = {
       read: () => Effect.succeed({ kind: "none" }),
-      keep: (_id, screen) =>
-        Effect.uninterruptibleMask((restore) =>
-          Effect.gen(function* () {
-            const now = yield* Ref.updateAndGet(writing, (n) => n + 1);
-            yield* Ref.update(most, (n) => Math.max(n, now));
-            if (now > 1) yield* Deferred.succeed(twoAtOnce, undefined);
-            if (Exit.hasInterrupts(yield* Effect.exit(restore(hold)))) {
-              yield* Deferred.succeed(stopAsked, undefined);
-              yield* hold;
-            }
-            yield* Ref.update(kept, (was) => [...was, screen]);
-            yield* Ref.update(writing, (n) => n - 1);
-          }),
-        ),
+      keep,
       remove: (id) => Ref.update(removed, (was) => [...was, id]),
     };
     return {
@@ -139,6 +141,8 @@ export const registryOn = (
   hooks?: Hooks,
   /** The shell new terminals start, as Terminal's settings say. */
   shell: Effect.Effect<string> = Effect.succeed("/bin/zsh"),
+  /** Where screens are kept, when not in memory. */
+  kept?: Screens,
 ) =>
   Effect.gen(function* () {
     const home = yield* homeWith();
@@ -150,7 +154,7 @@ export const registryOn = (
     const scope = yield* Scope.make();
     yield* Effect.addFinalizer(() => Scope.close(scope, Exit.void));
     const terminals = yield* makeTerminals({
-      screens: screens.screens,
+      screens: kept ?? screens.screens,
       runs: `${home}/.runs`,
       home,
       launch: (_program, dir) => ({ file: "/bin/sh", args: [], env: { MT_RUN: dir } }),

@@ -18,6 +18,7 @@ import type { ShellNotFound } from "./errors.js";
 import { made, withoutTerminal } from "./layout.js";
 import { oneLine, type Settings, type TerminalRow } from "./model.js";
 import type { TerminalContext } from "./parts.js";
+import { drawnFrom } from "./screen.js";
 import type { Screens } from "./screens.js";
 import type { terminalsService } from "./service.js";
 import { cwdOf, integratedOf, type State, statusOf } from "./state.js";
@@ -47,11 +48,26 @@ export interface TerminalsContext {
   readonly view: QuarkState<typeof terminalsService.view>;
 }
 
-/** A terminal held: its scope, and the step of its log its kept screen is at. */
+/** How a terminal's screen is kept. */
+interface KeptAt {
+  /** The step of its log the kept screen is at. */
+  readonly seq: number;
+  /** The bytes of it that are lines down to its twin's settled one, which stay
+   * as they are; with none, it is kept whole next. */
+  readonly lines: number;
+  /** The most bytes it may take, twice what it took when last kept whole. Past
+   * that it is again, without the lines the terminal no longer holds. */
+  readonly most: number;
+}
+
+/** Nothing of it kept, or not known to be, past the step `seq`. */
+export const keptWholeNext = (seq: number): KeptAt => ({ seq, lines: 0, most: 0 });
+
+/** A terminal held: its scope, and how far its screen is kept. */
 export interface Held {
   readonly terminal: Terminal;
   readonly scope: Scope.Closeable;
-  readonly keptAt: Ref.Ref<number>;
+  readonly keptAt: Ref.Ref<KeptAt>;
 }
 
 /** What the registry is made of. */
@@ -158,33 +174,67 @@ const noted = (registry: Registry, id: string, state: State) =>
     Effect.catch((failed) => Effect.logWarning("A terminal's folder wasn't kept", failed)),
   );
 
-/** Keeps its screen as the twin holds it now, with the size it is drawn at. */
+/** Keeps its screen as the twin holds it now: in the one kept, its new lines
+ * and the screen under them in place of the screen there, or else whole, with
+ * the size it is drawn at. One that couldn't be, or whose size couldn't, is kept
+ * whole next, and until then is as old, and of the size, it was. */
 const keep = ({ context }: Registry, { terminal, keptAt }: Held) =>
   Effect.gen(function* () {
-    const { seq } = yield* SubscriptionRef.get(terminal.log);
-    yield* context.screens.keep(terminal.id, yield* terminal.screen);
-    yield* Ref.set(keptAt, seq);
-    const { cols, rows } = terminal.twin.xterm;
-    yield* context.list
-      .change((draft) => {
+    const was = yield* Ref.get(keptAt);
+    // Until all of it is written: stopped or failed partway, whole next. Set
+    // before the twin's settled line moves on, or the lines between are lost.
+    yield* Ref.set(keptAt, keptWholeNext(was.seq));
+    const { over, data, now, cols, rows } = yield* toKeep(terminal, was);
+    if (!(yield* context.screens.keep(terminal.id, data, over))) return;
+    if (over === 0)
+      yield* context.list.change((draft) => {
         const each = draft.terminals.find((one) => one.id === terminal.id);
         if (each) Object.assign(each, { cols, rows });
-      })
-      .pipe(Effect.catch((failed) => Effect.logWarning("A terminal's size wasn't kept", failed)));
-  });
+      });
+    yield* Ref.set(keptAt, now);
+  }).pipe(Effect.catch((failed) => Effect.logWarning("A terminal's size wasn't kept", failed)));
+
+/** What is written to keep its screen: `data` in place of what the kept one
+ * holds `over` so many bytes, all of it at 0; and how it is kept `now`. */
+const toKeep = (terminal: Terminal, was: KeptAt) =>
+  Effect.gen(function* () {
+    const { twin } = terminal;
+    const { seq } = yield* SubscriptionRef.get(terminal.log);
+    const { cols, rows } = twin.xterm;
+    const settled = was.lines > 0 ? twin.settled() : undefined;
+    if (settled !== undefined) {
+      const { lines, rest, end } = drawnFrom(twin, settled + 1);
+      const now = { ...was, seq, lines: was.lines + Buffer.byteLength(lines) };
+      if (now.lines + Buffer.byteLength(rest) <= was.most) {
+        twin.settle(end - 1);
+        return { over: was.lines, data: lines + rest, now, cols, rows };
+      }
+    }
+    const drawn = yield* terminal.drawn;
+    if (!drawn) return { over: 0, data: undefined, now: keptWholeNext(seq), cols, rows };
+    const data = drawn.lines + drawn.rest;
+    if (drawn.lines) twin.settle(drawn.end - 1);
+    const now = { seq, lines: Buffer.byteLength(drawn.lines), most: 2 * Buffer.byteLength(data) };
+    return { over: 0, data, now, cols, rows };
+  }).pipe(terminal.between);
 
 /** What it printed since its screen was last kept is kept `CHECKPOINT_MS`
- * later, however much more it prints meanwhile. */
-const checkpointed = (registry: Registry, one: Held) =>
-  Effect.gen(function* () {
-    const at = yield* Ref.get(one.keptAt);
+ * later, however much more it prints meanwhile. One that couldn't be is tried
+ * again once it prints more, and as Terminal stops: an idle terminal never
+ * tries a full disk over and over. */
+const checkpointed = (registry: Registry, one: Held) => {
+  let tried = 0;
+  return Effect.gen(function* () {
+    const at = Math.max(tried, (yield* Ref.get(one.keptAt)).seq);
     yield* SubscriptionRef.changes(one.terminal.log).pipe(
       Stream.filter((log) => log.seq !== at),
       Stream.runHead,
     );
     yield* Effect.sleep(CHECKPOINT_MS);
+    tried = (yield* SubscriptionRef.get(one.terminal.log)).seq;
     yield* keep(registry, one);
   }).pipe(Effect.forever);
+};
 
 /** While a terminal is held: its row follows its state, and what it prints
  * is kept, soon after and as Terminal stops. */
@@ -212,7 +262,7 @@ export const watched = (registry: Registry, one: Held) =>
       scope,
       Effect.gen(function* () {
         const { seq } = yield* SubscriptionRef.get(terminal.log);
-        if (seq !== (yield* Ref.get(keptAt))) yield* keep(registry, one);
+        if (seq !== (yield* Ref.get(keptAt)).seq) yield* keep(registry, one);
       }),
     );
     yield* Effect.forkIn(checkpointed(registry, one), scope);
@@ -249,7 +299,7 @@ export const hold = (registry: Registry, saved: Saved, life: State["life"]) =>
       },
       { cols: saved.cols, rows: saved.rows, program: saved.shell, life },
     ).pipe(Scope.provide(scope), Effect.provideService(Processes, processes));
-    const one: Held = { terminal, scope, keptAt: yield* Ref.make(0) };
+    const one: Held = { terminal, scope, keptAt: yield* Ref.make(keptWholeNext(0)) };
     yield* Ref.update(held, (all) => new Map(all).set(saved.id, one));
     return one;
   });
