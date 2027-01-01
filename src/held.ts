@@ -219,17 +219,22 @@ const toKeep = (terminal: Terminal, was: KeptAt) =>
   }).pipe(terminal.between);
 
 /** What it printed since its screen was last kept is kept `CHECKPOINT_MS`
- * later, however much more it prints meanwhile. */
-const checkpointed = (registry: Registry, one: Held) =>
-  Effect.gen(function* () {
-    const { seq: at } = yield* Ref.get(one.keptAt);
+ * later, however much more it prints meanwhile. One that couldn't be is tried
+ * again once it prints more, and as Terminal stops: an idle terminal never
+ * tries a full disk over and over. */
+const checkpointed = (registry: Registry, one: Held) => {
+  let tried = 0;
+  return Effect.gen(function* () {
+    const at = Math.max(tried, (yield* Ref.get(one.keptAt)).seq);
     yield* SubscriptionRef.changes(one.terminal.log).pipe(
       Stream.filter((log) => log.seq !== at),
       Stream.runHead,
     );
     yield* Effect.sleep(CHECKPOINT_MS);
+    tried = (yield* SubscriptionRef.get(one.terminal.log)).seq;
     yield* keep(registry, one);
   }).pipe(Effect.forever);
+};
 
 /** While a terminal is held: its row follows its state, and what it prints
  * is kept, soon after and as Terminal stops. */

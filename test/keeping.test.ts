@@ -5,6 +5,7 @@
 
 import { mkdir, readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
+import { setTimeout } from "node:timers/promises";
 import { describe, expect, it } from "@effect/vitest";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -60,7 +61,16 @@ const kept = Effect.gen(function* () {
   });
   expect((yield* saved).how).toBe("whole");
   const size = Effect.map(list.get, ({ terminals: [one] }) => [one?.cols, one?.rows]);
-  return { terminal, file, saved, size, scope, beforeWrite };
+  /** Nothing is tried for a while with nothing more printed. */
+  const left = Effect.gen(function* () {
+    for (let n = 0; n < 5; n++) {
+      yield* TestClock.adjust(CHECKPOINT_MS);
+      // The disk keeps its own time.
+      yield* Effect.promise(() => setTimeout(20));
+    }
+    expect(yield* Queue.size(wrote)).toBe(0);
+  });
+  return { terminal, file, saved, left, size, scope, beforeWrite };
 });
 
 /** Its text, colours and cursor. */
@@ -314,24 +324,26 @@ it.effect("a link open as its screen is kept underlines nothing after it", () =>
 
 it.effect("a screen that couldn't be kept is kept whole next, and until then is as it was", () =>
   Effect.gen(function* () {
-    const { terminal, file, saved, size, scope } = yield* kept;
+    const { terminal, file, saved, left, size, scope } = yield* kept;
     yield* terminal.print("one ");
     expect((yield* saved).how).toBe("redrawn");
     yield* Effect.promise(() => rm(file));
     yield* terminal.print("two ");
-    // Never begun again with only what was new; whole without more printed.
+    // Never begun again with only what was new; whole once more is printed.
     expect(yield* saved).toEqual({ how: "failed", data: "" });
+    yield* left;
+    yield* terminal.print("more ");
     const again = yield* saved;
     expect(again.how).toBe("whole");
-    expect(again.data).toContain("one two ");
+    expect(again.data).toContain("one two more ");
     // An older screen a failed keeping leaves stays at its own size.
     yield* Effect.promise(() => mkdir(`${file}.new`));
     yield* terminal.resize("pane-test", 60, 12);
     yield* terminal.print("\x1b[2Jthree ");
     expect(yield* saved).toEqual({ how: "failed", data: again.data });
     expect(yield* size).toEqual([80, 10]);
-    // Tried again without more printed, also as Terminal stops.
-    expect((yield* saved).how).toBe("failed");
+    // Tried again without more printed only as Terminal stops.
+    yield* left;
     yield* Effect.promise(() => rm(`${file}.new`, { recursive: true }));
     yield* Scope.close(scope, Exit.void);
     expect(yield* size).toEqual([60, 12]);
@@ -343,13 +355,14 @@ it.effect("a screen that couldn't be kept is kept whole next, and until then is 
 
 it.effect("a screen whose size the list didn't take is kept whole until it does", () =>
   Effect.gen(function* () {
-    const { terminal, saved, size, beforeWrite } = yield* kept;
+    const { terminal, saved, left, size, beforeWrite } = yield* kept;
     yield* Ref.set(beforeWrite, Effect.fail("The disk took no more.") as Effect.Effect<never>);
     yield* terminal.resize("pane-test", 60, 12);
-    // Without more printed too.
-    for (let n = 0; n < 2; n++) expect((yield* saved).how).toBe("whole");
+    expect((yield* saved).how).toBe("whole");
+    yield* left;
     expect(yield* size).toEqual([80, 10]);
     yield* Ref.set(beforeWrite, Effect.void);
+    yield* terminal.print("more");
     expect((yield* saved).how).toBe("whole");
     yield* terminal.print("on");
     expect((yield* saved).how).toBe("redrawn");
