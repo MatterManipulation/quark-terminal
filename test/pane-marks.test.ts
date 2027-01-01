@@ -250,3 +250,20 @@ test("nothing is kept of commands that are gone", async () => {
   at.screen.dispose();
   expect(inPage()).toEqual([]);
 });
+
+test("a reset by a program leaves no mark, and those after it are as they should be", async () => {
+  const at = opened();
+  await at.commands(40);
+  await drawn();
+  await at.draw(at.printed("\x1bc"));
+  await drawn();
+  expect(inPage()).toEqual([]);
+  await at.commands(3);
+  await drawn();
+  expect(seen()).toEqual(prompts());
+  expect(seen()).toHaveLength(3);
+  await at.commands(30);
+  at.term.scrollToTop();
+  await drawn();
+  expect(seen()).toEqual(prompts());
+});

@@ -35,6 +35,11 @@ export class PaneMarks {
       for (const block of this.blocks.values())
         if (!block.decoration && block.info.command && this.within(block, 0)) return this.follow();
     });
+    // A reset by a program empties the screen, but leaves our markers their lines.
+    term.parser.registerEscHandler({ final: "c" }, () => {
+      this.clear();
+      return false;
+    });
   }
 
   /** What the backend says of commands: their lines, how they ended, who proposed them. */
@@ -123,7 +128,8 @@ export class PaneMarks {
   }
 
   private decorate(block: PaneBlock) {
-    if (!block.prompt || !block.info.command || !this.within(block, this.term.rows)) return;
+    if (!this.within(block, this.term.rows)) return this.undecorate(block);
+    if (!block.prompt || !block.info.command) return;
     // A finished command's mark runs from its prompt to its last line of output.
     const rows =
       block.end && !block.end.isDisposed ? Math.max(1, block.end.line - block.prompt.line) : 1;
