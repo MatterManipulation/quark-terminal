@@ -21,7 +21,7 @@ import type { TerminalContext } from "./parts.js";
 import { drawnFrom } from "./screen.js";
 import type { Screens } from "./screens.js";
 import type { terminalsService } from "./service.js";
-import { cwdOf, integratedOf, type State, statusOf } from "./state.js";
+import { cwdOf, initial, integratedOf, type State, statusOf } from "./state.js";
 import type { Saved } from "./stored.js";
 import { makeTerminal, type Terminal } from "./terminal.js";
 
@@ -77,7 +77,11 @@ export interface Registry {
   readonly scope: Scope.Scope;
   readonly person: (typeof Person)["Service"];
   readonly processes: (typeof Processes)["Service"];
-  readonly held: Ref.Ref<ReadonlyMap<string, Held>>;
+  /** Every terminal, those an earlier run left asleep until someone needs
+   * one: listed as ended, with nothing made of them. */
+  readonly held: Ref.Ref<ReadonlyMap<string, Held | "asleep">>;
+  /** One at a time on waking a terminal or letting one go. */
+  readonly waking: <A, E, R>(work: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>;
   /** One at a time on the rows and tabs windows read: what is written last
    * is what was read last. */
   readonly showing: <A, E, R>(work: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>;
@@ -87,7 +91,11 @@ export const isOver = (state: State) =>
   state.life.state === "ended" || state.life.state === "failed";
 export const namesBut = (terminals: readonly Saved[], id: string) =>
   new Set(terminals.filter((each) => each.id !== id).map((each) => each.name));
-const stateOf = ({ terminal }: Held) => SubscriptionRef.get(terminal.state);
+
+/** The life of a terminal an earlier run left. */
+export const LEFT: State["life"] = { state: "ended", how: "Ended when Terminal stopped" };
+const stateOf = (one: Held | "asleep", { shell }: Saved) =>
+  one === "asleep" ? Effect.succeed(initial(shell, LEFT)) : SubscriptionRef.get(one.terminal.state);
 
 /** The folder a terminal is named after: its last part, and Home for the
  * person's home folder, whose name is their user name. */
@@ -136,7 +144,7 @@ const shownAll = ({ context, held }: Registry) =>
     const rows: TerminalRow[] = [];
     for (const each of terminals) {
       const one = all.get(each.id);
-      if (one) rows.push(rowOf(each, yield* stateOf(one)));
+      if (one) rows.push(rowOf(each, yield* stateOf(one, each)));
     }
     yield* context.view.change((draft) => {
       draft.terminals = rows;
@@ -284,8 +292,9 @@ const tellEnded = ({ context, person }: Registry, id: string, command: string, e
       );
   });
 
-/** Makes the terminal of `saved`, in a scope of its own, and holds it. */
-export const hold = (registry: Registry, saved: Saved, life: State["life"]) =>
+/** Makes the terminal of `saved`, in a scope of its own, and holds it once it
+ * shows `screen`: nobody finds it with less. */
+export const hold = (registry: Registry, saved: Saved, life: State["life"], screen = "") =>
   Effect.gen(function* () {
     const { context, processes, held } = registry;
     const scope = yield* Scope.fork(registry.scope);
@@ -299,6 +308,7 @@ export const hold = (registry: Registry, saved: Saved, life: State["life"]) =>
       },
       { cols: saved.cols, rows: saved.rows, program: saved.shell, life },
     ).pipe(Scope.provide(scope), Effect.provideService(Processes, processes));
+    if (screen) yield* terminal.print(screen);
     const one: Held = { terminal, scope, keptAt: yield* Ref.make(keptWholeNext(0)) };
     yield* Ref.update(held, (all) => new Map(all).set(saved.id, one));
     return one;
@@ -313,9 +323,10 @@ export const close = (registry: Registry, id: string) =>
       draft.terminals = draft.terminals.filter((each) => each.id !== id);
       draft.tabs = withoutTerminal(draft.tabs, id);
     });
-    const one = (yield* Ref.get(held)).get(id);
-    yield* Ref.update(held, (all) => new Map([...all].filter(([each]) => each !== id)));
-    if (one) yield* Scope.close(one.scope, Exit.void);
+    const one = yield* registry.waking(
+      Ref.modify(held, (all) => [all.get(id), new Map([...all].filter(([each]) => each !== id))]),
+    );
+    if (one && one !== "asleep") yield* Scope.close(one.scope, Exit.void);
     yield* context.screens.remove(id);
     yield* showAll(registry);
   }).pipe(Effect.uninterruptible);
@@ -325,9 +336,9 @@ export const ended = ({ context, held }: Registry) =>
   Effect.gen(function* () {
     const all = yield* Ref.get(held);
     const ids: string[] = [];
-    for (const { id } of (yield* context.list.get).terminals) {
-      const one = all.get(id);
-      if (one && isOver(yield* stateOf(one))) ids.push(id);
+    for (const each of (yield* context.list.get).terminals) {
+      const one = all.get(each.id);
+      if (one && isOver(yield* stateOf(one, each))) ids.push(each.id);
     }
     return ids;
   });

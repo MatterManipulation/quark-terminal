@@ -22,6 +22,7 @@
 - Going back to a tab you were just at shows it at once, scrolled and selected as you left it: its history was drawn again each time, a quarter of a second for 10,000 lines. Terminal keeps the last few drawn, within 100 MB.
 - Coming back to a terminal whose prompt has text at its right edge, or to a full-screen program such as `top` or tmux, what comes next is no longer drawn a column off.
 - While a terminal prints behind a history too long to save whole, typing in another one, or an agent reading it, waits 0.1 to 0.15 seconds about every 3 seconds, not 0.8 (50,000 lines) or 0.2 (the usual 10,000, in a wide window full of colour). Such a terminal also shows sooner when you go to it, mostly with more of its history.
+- Terminal is ready sooner and takes far less memory with ended terminals in its list: it reads an ended terminal's last screen when you first open it, not every one as it starts.
 - A terminal running PowerShell 7.3 or later takes your commands: it printed a new prompt over and over and took none. Each command you type is a block with its output and status, as in the other shells.
 - A command you let an agent run no longer has its card over its output at the prompt while it runs; the card in the conversation shows that it runs, with its last lines.
 - An agent you let start a server or watcher goes on once it is up, while it runs on in your terminal: it waited up to 30 minutes for the server to stop, or left it printing over your prompt.

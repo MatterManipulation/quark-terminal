@@ -33,6 +33,7 @@ import {
   hold,
   isOver,
   keptWholeNext,
+  LEFT,
   namesBut,
   numbered,
   type Registry,
@@ -41,6 +42,7 @@ import {
   watched,
 } from "./held.js";
 import { type Arrangement, arranged, tabsSchema, tabsWith } from "./layout.js";
+import type { Kept } from "./screens.js";
 import { cwdOf } from "./state.js";
 import type { Saved } from "./stored.js";
 import type { Terminal } from "./terminal.js";
@@ -107,8 +109,37 @@ export interface Terminals {
   readonly folderBeside: (from: string | undefined) => Effect.Effect<string>;
 }
 
-const get = ({ held }: Registry, id: string) =>
-  Effect.map(Ref.get(held), (all) => all.get(id)?.terminal);
+const get = (registry: Registry, id: string) =>
+  Effect.flatMap(Ref.get(registry.held), (all) => {
+    const one = all.get(id);
+    return one === "asleep" ? woken(registry, id) : Effect.succeed(one?.terminal);
+  });
+
+/** A terminal an earlier run left, held from now on with its last screen,
+ * read as someone first needs it. Whoever that is may go away meanwhile. */
+const woken = (registry: Registry, id: string) =>
+  Effect.gen(function* () {
+    // Another may have woken it, or taken it off the list, before its turn.
+    const now = (yield* Ref.get(registry.held)).get(id);
+    if (now !== "asleep") return now?.terminal;
+    const was = yield* saved(registry, id);
+    if (!was) return undefined;
+    const kept = yield* registry.context.screens.read(id);
+    // Terminal stopped meanwhile: nothing is made that its end wouldn't take.
+    if (registry.scope.state._tag === "Closed") return undefined;
+    const one = yield* hold(registry, was, LEFT, shownOf(kept));
+    yield* Ref.set(one.keptAt, keptWholeNext((yield* SubscriptionRef.get(one.terminal.log)).seq));
+    yield* watched(registry, one);
+    return one.terminal;
+  }).pipe(registry.waking, Effect.uninterruptible);
+
+/** What a terminal shows of its last screen. */
+function shownOf(kept: Kept): string {
+  if (kept.kind === "screen") return kept.data;
+  if (kept.kind === "too-large") return TOO_LARGE;
+  return kept.kind === "unreadable" ? UNREADABLE : "";
+}
+
 const need = (registry: Registry, id: string) =>
   Effect.flatMap(get(registry, id), (terminal) =>
     terminal ? Effect.succeed(terminal) : Effect.fail(new TerminalNotFound()),
@@ -120,8 +151,8 @@ const saved = ({ context }: Registry, id: string) =>
 const roomForOneMore = ({ held }: Registry) =>
   Effect.gen(function* () {
     let running = 0;
-    for (const { terminal } of (yield* Ref.get(held)).values())
-      if (!isOver(yield* SubscriptionRef.get(terminal.state))) running += 1;
+    for (const one of (yield* Ref.get(held)).values())
+      if (one !== "asleep" && !isOver(yield* SubscriptionRef.get(one.terminal.state))) running += 1;
     if (running >= QUARK_LIMITS.ptys) return yield* new TooManyTerminals();
   });
 
@@ -191,7 +222,7 @@ const restart = (registry: Registry, id: string, cwd?: string) =>
 
 const rename = (registry: Registry, id: string, name: string) =>
   Effect.gen(function* () {
-    yield* need(registry, id);
+    if (!(yield* saved(registry, id))) return yield* new TerminalNotFound();
     yield* registry.context.list.change((draft) => {
       const each = draft.terminals.find((one) => one.id === id);
       if (each) Object.assign(each, { name, named: true });
@@ -222,22 +253,11 @@ const folderBeside = (registry: Registry, from: string | undefined) =>
     return cwd && existsSync(cwd) ? cwd : home;
   });
 
-/** Holds the terminals an earlier run left, ended, each with its last screen. */
+/** Lists the terminals an earlier run left, ended, each asleep until needed. */
 const restore = (registry: Registry) =>
   Effect.gen(function* () {
-    for (const each of (yield* registry.context.list.get).terminals) {
-      const one = yield* hold(registry, each, {
-        state: "ended",
-        how: "Ended when Terminal stopped",
-      });
-      const kept = yield* registry.context.screens.read(each.id);
-      if (kept.kind === "screen") yield* one.terminal.print(kept.data);
-      if (kept.kind === "too-large") yield* one.terminal.print(TOO_LARGE);
-      if (kept.kind === "unreadable") yield* one.terminal.print(UNREADABLE);
-      const { seq } = yield* SubscriptionRef.get(one.terminal.log);
-      yield* Ref.set(one.keptAt, keptWholeNext(seq));
-      yield* watched(registry, one);
-    }
+    const { terminals } = yield* registry.context.list.get;
+    yield* Ref.set(registry.held, new Map(terminals.map(({ id }) => [id, "asleep"])));
     yield* boundEnded(registry);
     yield* showAll(registry);
   });
@@ -253,7 +273,8 @@ export const makeTerminals = (
       scope: yield* Effect.scope,
       person: yield* Person,
       processes: yield* Processes,
-      held: yield* Ref.make<ReadonlyMap<string, Held>>(new Map()),
+      held: yield* Ref.make<ReadonlyMap<string, Held | "asleep">>(new Map()),
+      waking: Semaphore.withPermits(yield* Semaphore.make(1), 1),
       showing: Semaphore.withPermits(yield* Semaphore.make(1), 1),
     };
     /** One opening at a time: from its check of Matter's limit to its

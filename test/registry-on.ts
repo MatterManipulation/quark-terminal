@@ -82,10 +82,11 @@ export const storeOf = <A extends object>(initial: A, before: Ref.Ref<Effect.Eff
     };
   });
 
-/** A screens folder that keeps nothing, and counts who writes a terminal's
- * screen at once. `keeping` each one, the test may hold it; a keeping held
- * says when it is asked to stop, and goes on to the end of its write. */
-export const screensOf = (keeping: Ref.Ref<Effect.Effect<unknown>>) =>
+/** A screens folder that keeps nothing, reads as `read` says, and counts who
+ * writes a terminal's screen at once. `keeping` each one, the test may hold
+ * it; a keeping held says when it is asked to stop, and goes on to the end of
+ * its write. */
+export const screensOf = (keeping: Ref.Ref<Effect.Effect<unknown>>, read: Screens["read"]) =>
   Effect.gen(function* () {
     const writing = yield* Ref.make(0);
     const most = yield* Ref.make(0);
@@ -110,7 +111,7 @@ export const screensOf = (keeping: Ref.Ref<Effect.Effect<unknown>>) =>
         }),
       );
     const screens: Screens = {
-      read: () => Effect.succeed({ kind: "none" }),
+      read,
       keep,
       remove: (id) => Ref.update(removed, (was) => [...was, id]),
     };
@@ -124,7 +125,6 @@ export const screensOf = (keeping: Ref.Ref<Effect.Effect<unknown>>) =>
     };
   });
 
-const EMPTY_LIST: List = { format: 1, terminals: [], tabs: [] };
 const EMPTY_VIEW: TerminalsView = {
   terminals: [],
   tabs: [],
@@ -142,14 +142,22 @@ export const registryOn = (
   shell: Effect.Effect<string> = Effect.succeed("/bin/zsh"),
   /** Where screens are kept, when not in memory. */
   kept?: Screens,
+  /** The terminals an earlier run left, and how the last screen of one reads. */
+  left: { readonly terminals: List["terminals"]; readonly read: Screens["read"] } = {
+    terminals: [],
+    read: () => Effect.succeed({ kind: "none" }),
+  },
 ) =>
   Effect.gen(function* () {
     const home = yield* homeWith();
     const beforeWrite = yield* Ref.make<Effect.Effect<unknown>>(Effect.void);
     const keeping = yield* Ref.make<Effect.Effect<unknown>>(Effect.void);
-    const list = yield* storeOf(EMPTY_LIST, beforeWrite);
+    const list = yield* storeOf<List>(
+      { format: 1, terminals: left.terminals, tabs: [] },
+      beforeWrite,
+    );
     const view = yield* storeOf(EMPTY_VIEW, yield* Ref.make<Effect.Effect<unknown>>(Effect.void));
-    const screens = yield* screensOf(keeping);
+    const screens = yield* screensOf(keeping, left.read);
     const scope = yield* Scope.make();
     yield* Effect.addFinalizer(() => Scope.close(scope, Exit.void));
     const terminals = yield* makeTerminals({
