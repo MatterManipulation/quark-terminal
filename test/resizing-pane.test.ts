@@ -134,3 +134,51 @@ test("a person reading further up stays at the line they were at", async () => {
   await at.resize(25);
   expect(active.viewportY).toBe(active.baseY);
 });
+
+/** Lines each with its own marker, in a full history, and the cursor above an
+ * empty screen, as Ctrl+L leaves it. */
+async function cleared() {
+  const term = new Headless({ cols: 20, rows: 10, scrollback: 15, allowProposedApi: true });
+  const write = (text: string) => new Promise<void>((done) => term.write(text, done));
+  const placed: { name: string; marker: ReturnType<Headless["registerMarker"]> }[] = [];
+  for (let id = 1; id <= 19; id++) {
+    placed.push({ name: `C${id}#`, marker: term.registerMarker(0) });
+    await write(`C${id}#${"x".repeat(14)}\r\n`);
+  }
+  await write("\x1b[H\x1b[2J$ ");
+  const shown = (line: number) => term.buffer.normal.getLine(line)?.translateToString(true) ?? "";
+  const wrong = () =>
+    placed.filter(({ name, marker }) => {
+      const kept = lines(term).some((line) => line?.startsWith(name));
+      if (!marker || marker.isDisposed) return kept;
+      return !shown(marker.line).startsWith(name);
+    });
+  return { term, wrong };
+}
+
+test("narrower and taller at once, under a cleared screen, each marker stays at its line", async () => {
+  for (const [cols, rows] of [
+    [11, 35],
+    [11, 25],
+  ] as const) {
+    const { term, wrong } = await cleared();
+    const before = wrong().length;
+    resizeTo(term, cols, rows);
+    expect(wrong()).toHaveLength(before);
+    term.dispose();
+  }
+});
+
+test("narrower than xterm draws, it is as narrow as xterm draws", async () => {
+  const { term } = await cleared();
+  resizeTo(term, 1, 10);
+  expect([term.cols, term.rows, term.options.scrollback]).toEqual([2, 10, 15]);
+});
+
+test("a resize xterm refuses leaves the history's limit as it was", async () => {
+  const { term } = await cleared();
+  const markers = term.markers.length;
+  expect(() => resizeTo(term, 10, 9.5)).toThrow();
+  expect(term.options.scrollback).toBe(15);
+  expect(term.markers).toHaveLength(markers);
+});

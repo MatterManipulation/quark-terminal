@@ -10,11 +10,17 @@ import type { Terminal } from "@xterm/headless";
  * the end of each empty. */
 const HALVED = 3;
 
-export function resizeTo(term: Terminal, cols: number, rows: number): void {
+/** xterm's own least width. */
+const LEAST_COLS = 2;
+
+export function resizeTo(term: Terminal, width: number, rows: number): void {
+  const cols = Math.max(LEAST_COLS, width);
   const { active, normal } = term.buffer;
   const { scrollback = 0 } = term.options;
   const most = Math.ceil(term.cols / Math.max(1, cols - 1));
-  if (cols >= term.cols || normal.length * most <= scrollback + rows) {
+  // Rows the screen gains come first, and may be empty ones: no room in them.
+  const room = scrollback + Math.min(rows, term.rows);
+  if (cols >= term.cols || normal.length * most <= room) {
     term.resize(cols, rows);
     return;
   }
@@ -23,14 +29,18 @@ export function resizeTo(term: Terminal, cols: number, rows: number): void {
     active.type === "normal" && active.viewportY < active.baseY
       ? term.registerMarker(active.viewportY - active.baseY - active.cursorY)
       : undefined;
-  // By half at most at a time, so that the room is never more than that.
-  while (term.cols > cols) {
-    term.options.scrollback = scrollback + HALVED * normal.length;
-    term.resize(Math.max(cols, Math.ceil(term.cols / 2)), rows);
+  try {
+    // By half at most at a time, so that the room is never more than that.
+    while (term.cols > cols) {
+      term.options.scrollback = scrollback + HALVED * normal.length;
+      term.resize(Math.max(cols, Math.ceil(term.cols / 2)), rows);
+      term.options.scrollback = scrollback;
+    }
+    // Twice: xterm scrolls by as many lines from where its scrollbar last was,
+    // which doesn't know yet of the lines that went.
+    for (let n = 0; n < 2; n++) if (top && !top.isDisposed) term.scrollToLine(top.line);
+  } finally {
     term.options.scrollback = scrollback;
+    top?.dispose();
   }
-  // Twice: xterm scrolls by as many lines from where its scrollbar last was,
-  // which doesn't know yet of the lines that went.
-  for (let n = 0; n < 2; n++) if (top && !top.isDisposed) term.scrollToLine(top.line);
-  top?.dispose();
 }
