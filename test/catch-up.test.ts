@@ -8,7 +8,7 @@ import { FitAddon } from "@xterm/addon-fit";
 import { SearchAddon } from "@xterm/addon-search";
 import { Terminal } from "@xterm/xterm";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import type { Pull } from "../src/model.js";
+import type { Pull, Step } from "../src/model.js";
 import { catchUp, type Heard, STOPPED_READING } from "../ui/catch-up.js";
 import { paneScreen } from "../ui/pane-screen.js";
 
@@ -277,6 +277,175 @@ test("a pull taken away while the pane still reads is asked again from where it 
   await terminal.answer(printed([3, " more"]));
   expect(shown(screen)).toBe("first more");
   expect(heard.filter((said) => said.kind === "failed")).toEqual([]);
+});
+
+/** What a feed carries: small printed steps. */
+const carrying = (...steps: readonly [seq: number, data: string][]): readonly Step[] =>
+  steps.map(([seq, data]) => ({ kind: "printed", seq, data, marks: [], blocks: [] }));
+
+/** A pane that has drawn "a", step 1. */
+const drawnTo1 = async () => {
+  const screen = screenOf();
+  const terminal = asked();
+  const heard: Heard[] = [];
+  const pane = catchUp({ ask: terminal.ask, screen, heard: (said) => heard.push(said) });
+  pane.want(1);
+  await settled();
+  await terminal.answer(snapshot(1, "a"));
+  return { screen, terminal, heard, pane };
+};
+
+test("steps its feed carries are drawn with nothing asked, a resize and a clear among them", async () => {
+  const { screen, terminal, heard, pane } = await drawnTo1();
+  pane.want(2, carrying([2, "b"]));
+  await settled();
+  expect(shown(screen)).toBe("ab");
+  pane.want(4, [{ kind: "resize", seq: 3, cols: 30, rows: 5 }, ...carrying([4, "\r\nc"])]);
+  await settled();
+  expect([screen.term.cols, screen.term.rows]).toEqual([30, 5]);
+  expect(shown(screen)).toBe("ab\nc");
+  pane.want(6, [{ kind: "clear", seq: 5 }, ...carrying([6, "d"])]);
+  await settled();
+  expect(shown(screen)).toBe("cd");
+  expect(terminal.calls).toHaveLength(1);
+  expect(heard).toEqual(Array(4).fill({ kind: "drawn", unavailable: false }));
+});
+
+test("feeds that come as one is drawn are all drawn, with nothing asked", async () => {
+  const { screen, terminal, pane } = await drawnTo1();
+  pane.want(2, carrying([2, "b"]));
+  pane.want(3, carrying([3, "c"]));
+  pane.want(4, carrying([4, "d"]));
+  await settled();
+  expect(shown(screen)).toBe("abcd");
+  expect(terminal.calls).toHaveLength(1);
+});
+
+test("a pane that missed a feed pulls from the step it drew: nothing lost, drawn twice or out of order", async () => {
+  const { screen, terminal, pane } = await drawnTo1();
+  // The feed that carried 2 never came, and one carrying 4 comes as it pulls.
+  pane.want(3, carrying([3, "c"]));
+  await settled();
+  expect(terminal.afters()).toEqual([undefined, 1]);
+  pane.want(4, carrying([4, "d"]));
+  await terminal.answer(printed([2, "b"], [3, "c"]));
+  expect(shown(screen)).toBe("abcd");
+  // Too much was printed for one feed to carry: the next goes on only once it is pulled.
+  pane.want(6);
+  pane.want(7, carrying([7, "g"]));
+  await settled();
+  expect(terminal.afters()).toEqual([undefined, 1, 4]);
+  await terminal.answer(printed([5, "e"], [6, "f"], [7, "g"]));
+  expect(shown(screen)).toBe("abcdefg");
+  expect(terminal.calls).toHaveLength(3);
+});
+
+test("a feed said again, as its connection comes back, asks nothing, and the next is drawn", async () => {
+  const { screen, terminal, pane } = await drawnTo1();
+  pane.want(1, carrying([1, "a"]));
+  await settled();
+  expect(terminal.calls).toHaveLength(1);
+  pane.want(2, carrying([2, "b"]));
+  await settled();
+  expect(shown(screen)).toBe("ab");
+  expect(terminal.calls).toHaveLength(1);
+});
+
+test("a pull that brings nothing leaves no step undrawn that its feed named meanwhile", async () => {
+  const { screen, terminal, pane } = await drawnTo1();
+  pane.want(2);
+  await settled();
+  // The terminal printed on: the answer goes past the feed, whose next is behind it.
+  await terminal.answer(printed([2, "b"], [3, "c"], [4, "d"]));
+  pane.want(3, carrying([3, "c"]));
+  await settled();
+  expect(terminal.afters()).toEqual([undefined, 1, 4]);
+  // Answered before 5 was printed, heard after its feed.
+  pane.want(5, carrying([5, "e"]));
+  await terminal.answer({ kind: "steps", steps: [] });
+  expect(shown(screen)).toBe("abcde");
+  expect(terminal.calls).toHaveLength(3);
+  // A step the terminal never answers with is asked for once.
+  pane.want(9);
+  await settled();
+  await terminal.answer({ kind: "steps", steps: [] });
+  expect(terminal.calls).toHaveLength(4);
+});
+
+test("two panes at different steps read one feed: the one behind pulls", async () => {
+  const ahead = await drawnTo1();
+  const behind = await drawnTo1();
+  ahead.pane.want(2, carrying([2, "b"]));
+  for (const { pane } of [ahead, behind]) pane.want(3, carrying([3, "c"]));
+  await settled();
+  expect(ahead.terminal.calls).toHaveLength(1);
+  expect(behind.terminal.afters()).toEqual([undefined, 1]);
+  await behind.terminal.answer(printed([2, "b"], [3, "c"]));
+  for (const { screen } of [ahead, behind]) expect(shown(screen)).toBe("abc");
+});
+
+test("a pane seen again draws what its feed carries only when it missed nothing", async () => {
+  const { screen, terminal, pane } = await drawnTo1();
+  pane.want(undefined);
+  pane.want(2, carrying([2, "b"]));
+  await settled();
+  expect(shown(screen)).toBe("ab");
+  pane.want(undefined);
+  pane.want(5, carrying([5, "e"]));
+  await settled();
+  expect(terminal.afters()).toEqual([undefined, 2]);
+  // Drawn anew as Terminal started again, its steps numbered from 1.
+  await terminal.answer(snapshot(5, "abcde"));
+  pane.want(1, carrying([1, "x"]));
+  await settled();
+  expect(terminal.afters()).toEqual([undefined, 2, 5]);
+  await terminal.answer(snapshot(1, "x"));
+  expect(shown(screen)).toBe("x");
+});
+
+test("a screen too large to send is asked for whole as its feed carries a step", async () => {
+  const { screen, terminal, heard, pane } = await drawnTo1();
+  pane.want(2);
+  await settled();
+  await terminal.answer(snapshot(2, null));
+  pane.want(3, carrying([3, "more"]));
+  await settled();
+  expect(shown(screen)).toBe("");
+  expect(terminal.afters()).toEqual([undefined, 1, undefined]);
+  expect(heard.at(-1)).toEqual({ kind: "drawn", unavailable: true });
+  await terminal.answer(snapshot(3, "fits"));
+  expect(shown(screen)).toBe("fits");
+});
+
+test("a carried step past a screen that can't be shown is tried once, not for ever", async () => {
+  const screen = screenOf();
+  const terminal = asked();
+  const pane = catchUp({ ask: terminal.ask, screen, heard: () => undefined });
+  pane.want(2);
+  await settled();
+  await terminal.answer(snapshot(2, null));
+  // Its feed names a step the terminal, started again, doesn't have.
+  pane.want(3, [{ kind: "printed", seq: 3, data: "c", marks: [], blocks: [] }]);
+  await settled();
+  await terminal.answer(snapshot(2, null));
+  await terminal.answer(printed());
+  expect(terminal.afters()).toEqual([undefined, undefined, 2]);
+});
+
+test("a carried step that can't be drawn is said, and the next feed asks for the whole screen", async () => {
+  const { screen, terminal, heard, pane } = await drawnTo1();
+  const writing = vi.spyOn(screen.term, "write").mockImplementationOnce(() => {
+    throw new Error("Bad sequence");
+  });
+  pane.want(2, carrying([2, "b"]));
+  await settled();
+  expect(heard.at(-1)).toMatchObject({ kind: "failed", cause: new Error("Bad sequence") });
+  pane.want(3, carrying([3, "c"]));
+  await settled();
+  expect(terminal.afters()).toEqual([undefined, undefined]);
+  await terminal.answer(snapshot(3, "abc"));
+  expect(shown(screen)).toBe("abc");
+  writing.mockRestore();
 });
 
 test("a draw failure keeps its cause, and Read again draws the whole screen", async () => {

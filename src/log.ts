@@ -50,3 +50,22 @@ export function since(log: Log, after: number): Step[] | undefined {
   }
   return out;
 }
+
+/** The most feeds carry of the stream itself between two pauses, in
+ * characters, each step counting `STEP_CHARS` more: a key's echo or a prompt,
+ * never output that runs on. */
+export const CARRIED_CHARS = 512;
+const STEP_CHARS = 64;
+
+/** The steps after `after` when feeds can carry them all, else none. */
+export function carried({ steps }: Log, after: number): readonly Step[] {
+  let from = steps.length;
+  let chars = 0;
+  for (; from > 0; from--) {
+    const step = steps[from - 1] as Step;
+    if (step.seq <= after) break;
+    chars += STEP_CHARS + sizeOf(step);
+    if (chars > CARRIED_CHARS) return [];
+  }
+  return steps.slice(from);
+}

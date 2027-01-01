@@ -571,7 +571,11 @@ function PaneReading(props: { screen: ReturnType<typeof screenOf>; onHeard(heard
   const { fed } = useFed("tapi00", "pane-test1", props.screen, host, props.onHeard);
   return <section ref={host} aria-label="Pane" data-sizes={String(fed.owner)} />;
 }
-const feed = (seq: number, owner: string | null = null): Feed => ({ seq, owner });
+const feed = (seq: number, owner: string | null = null, steps: Feed["steps"] = []): Feed => ({
+  seq,
+  owner,
+  steps,
+});
 const pulled = (...steps: readonly [seq: number, data: string][]): Reply => ({
   ok: true,
   value: {
@@ -619,6 +623,49 @@ test("a pane in sight reads its terminal's feed and catches up; out of sight it 
   });
   expect(lineOf(screen)).toBe("six seven eight");
   expect(terminal.of("pull")).toHaveLength(3);
+});
+
+test("a pane draws the steps its feed carries without a pull", async () => {
+  const terminal = portOf();
+  const screen = screenOf();
+  draw(<Reading screen={screen} onHeard={() => {}} />, terminal);
+  await terminal.send("feed", feed(5));
+  await terminal.calls(1);
+  await act(async () => terminal.of("pull")[0]?.answer(snapshot(5)));
+  for (const [seq, data] of [
+    [6, "l"],
+    [7, "s"],
+  ] as const) {
+    const step = { kind: "printed" as const, seq, data, marks: [], blocks: [] };
+    await terminal.send("feed", feed(seq, null, [step]));
+  }
+  await vi.waitFor(async () => {
+    await written();
+    expect(lineOf(screen)).toBe("ls");
+  });
+  expect(terminal.of("pull")).toHaveLength(1);
+});
+
+test("a key typed as another pane sizes the terminal is drawn, and the change asks nothing", async () => {
+  const terminal = portOf();
+  const screen = screenOf();
+  draw(<Reading screen={screen} onHeard={() => {}} />, terminal);
+  await terminal.send("feed", feed(5, "p2-tapi00"));
+  await terminal.calls(1);
+  await act(async () => terminal.of("pull")[0]?.answer(snapshot(5)));
+  // Drawn, and at rest.
+  for (let round = 0; round < 5; round++) await written();
+  await terminal.send("feed", feed(5, "pane-test1"));
+  await written();
+  const step = { kind: "printed" as const, seq: 6, data: "l", marks: [], blocks: [] };
+  await terminal.send("feed", feed(6, "pane-test1", [step]));
+  // A pull the change asked would be answered as it was: with nothing.
+  await act(async () => terminal.of("pull")[1]?.answer(pulled()));
+  await vi.waitFor(async () => {
+    await written();
+    expect(lineOf(screen)).toBe("l");
+  });
+  expect(terminal.of("pull")).toHaveLength(1);
 });
 
 test("a pane its window hides behind a tab, or in Matter hidden, reads nothing either", async () => {

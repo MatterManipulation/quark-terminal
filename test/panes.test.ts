@@ -9,8 +9,9 @@ import * as Queue from "effect/Queue";
 import * as Scope from "effect/Scope";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as TestClock from "effect/testing/TestClock";
+import { CARRIED_CHARS } from "../src/log.js";
 import type { Feed } from "../src/model.js";
-import { FEED_PACE_MS } from "../src/panes.js";
+import { FEED_PACE_MS, PAUSE_MS } from "../src/panes.js";
 import { atInput, idle, until } from "./fixtures.js";
 import { atPrompt, printing, scripted } from "./scripted.js";
 
@@ -87,21 +88,90 @@ it.effect("a pane that shows a terminal has seen what finished there", () =>
   }),
 );
 
+const printed = (seq: number, data: string) => ({
+  kind: "printed",
+  seq,
+  data,
+  marks: [],
+  blocks: [],
+});
+
 it.effect("a feed says how far the stream has gone, the newest a frame apart at most", () =>
   Effect.gen(function* () {
     const terminal = yield* idle();
     const { heard } = yield* feeding(terminal);
-    expect(yield* Queue.take(heard)).toEqual({ seq: 0, owner: null });
-    // A burst of output within one frame: one change, the newest.
+    expect(yield* Queue.take(heard)).toEqual({ seq: 0, owner: null, steps: [] });
+    // A burst of output within one frame: one change, with every step of it.
     yield* terminal.print("a");
     yield* terminal.print("b");
     yield* terminal.print("c");
     yield* TestClock.adjust(FEED_PACE_MS - 1);
     expect(yield* Queue.size(heard)).toBe(0);
     yield* TestClock.adjust(1);
-    expect(yield* Queue.take(heard)).toEqual({ seq: 3, owner: null });
+    expect(yield* Queue.take(heard)).toEqual({
+      seq: 3,
+      owner: null,
+      steps: [printed(1, "a"), printed(2, "b"), printed(3, "c")],
+    });
     yield* TestClock.adjust(FEED_PACE_MS * 4);
     expect(yield* Queue.size(heard)).toBe(0);
+  }),
+);
+
+it.effect("a feed carries the steps since the one before it, and a large one is left to pull", () =>
+  Effect.gen(function* () {
+    const terminal = yield* idle();
+    yield* terminal.print("before");
+    const { heard } = yield* feeding(terminal);
+    // Its first says only where the stream is: a pane that comes pulls.
+    expect(yield* Queue.take(heard)).toEqual({ seq: 1, owner: null, steps: [] });
+    const next = Effect.andThen(TestClock.adjust(PAUSE_MS), Queue.take(heard));
+    yield* terminal.print("l");
+    expect(yield* next).toEqual({ seq: 2, owner: null, steps: [printed(2, "l")] });
+    yield* terminal.print("x".repeat(CARRIED_CHARS));
+    expect(yield* next).toEqual({ seq: 3, owner: null, steps: [] });
+    yield* terminal.print("s");
+    expect(yield* next).toEqual({ seq: 4, owner: null, steps: [printed(4, "s")] });
+    yield* terminal.clear;
+    expect(yield* next).toEqual({ seq: 5, owner: null, steps: [{ kind: "clear", seq: 5 }] });
+  }),
+);
+
+it.effect("output that runs on is carried only at its start, and again after a pause", () =>
+  Effect.gen(function* () {
+    const terminal = yield* idle();
+    const { heard } = yield* feeding(terminal);
+    yield* Queue.take(heard);
+    yield* TestClock.adjust(PAUSE_MS);
+    const line = "x".repeat(100);
+    /** How many steps the feed of one more line carries, a frame after the last. */
+    const printing = Effect.gen(function* () {
+      yield* terminal.print(line);
+      const { steps } = yield* Queue.take(heard);
+      yield* TestClock.adjust(FEED_PACE_MS);
+      return steps.length;
+    });
+    const carrying = yield* Effect.replicateEffect(printing, 40);
+    expect(carrying).toEqual([1, 1, 1, ...Array(37).fill(0)]);
+    yield* TestClock.adjust(PAUSE_MS);
+    expect(yield* printing).toBe(1);
+  }),
+);
+
+it.effect("another pane taking the size ends no pause: what is printed next is carried", () =>
+  Effect.gen(function* () {
+    const terminal = yield* idle();
+    const { heard } = yield* feeding(terminal);
+    yield* Queue.take(heard);
+    yield* TestClock.adjust(PAUSE_MS);
+    yield* terminal.print("x".repeat(CARRIED_CHARS));
+    yield* Queue.take(heard);
+    yield* TestClock.adjust(PAUSE_MS / 2);
+    yield* terminal.claim("pane-two");
+    expect(yield* Queue.take(heard)).toEqual({ seq: 1, owner: "pane-two", steps: [] });
+    yield* TestClock.adjust(PAUSE_MS / 2);
+    yield* terminal.print("l");
+    expect((yield* Queue.take(heard)).steps).toHaveLength(1);
   }),
 );
 
@@ -112,7 +182,11 @@ it.effect("another pane sizes a terminal only once no pane does, as its feed say
     yield* Queue.take(feed.heard);
     expect(yield* terminal.resize("pane-one", 90, 20)).toBe(true);
     yield* TestClock.adjust(FEED_PACE_MS);
-    expect(yield* Queue.take(feed.heard)).toEqual({ seq: 1, owner: "pane-one" });
+    expect(yield* Queue.take(feed.heard)).toEqual({
+      seq: 1,
+      owner: "pane-one",
+      steps: [{ kind: "resize", seq: 1, cols: 90, rows: 20 }],
+    });
     expect(yield* terminal.resize("pane-two", 70, 10)).toBe(false);
     expect(terminal.twin.xterm.cols).toBe(90);
     // Nobody reads it any more: the next pane to come sizes it.
