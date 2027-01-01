@@ -630,6 +630,27 @@ test.each(["pointercancel", "pointerup"])(
   },
 );
 
+test("a finger opens a command's tools by its tap, not its touch: a swipe from a mark goes Back", async () => {
+  const { frame, tools } = await marked();
+  await act(async () => void frame.back());
+  const enters = (pointerType: string) =>
+    act(
+      async () =>
+        void button("ls")?.dispatchEvent(new PointerEvent("pointerenter", { pointerType })),
+    );
+  await enters("mouse");
+  expect(tools()).not.toBeNull();
+  await act(async () => void frame.back());
+  await enters("touch");
+  expect(tools()).toBeNull();
+  await press("ls");
+  expect(tools()).not.toBeNull();
+  await act(async () => void frame.back());
+  await enters("touch");
+  await act(async () => void frame.back());
+  expect(frame.actions().dock?.label).toBe("New terminal");
+});
+
 test("a tap, a hold, a second finger and a scroll each close a command's tools", async () => {
   const { tools, finger, pane } = await marked();
   await finger("pointerdown", 90);

@@ -120,7 +120,10 @@ export class PaneMarks {
         mark.type = "button";
         mark.className = "terminal-mark";
         const open = () => this.open(block.info, mark);
-        mark.addEventListener("pointerenter", open);
+        // A finger opens it by its tap, the click: its touch may be a swipe's start.
+        mark.addEventListener("pointerenter", ({ pointerType }) => {
+          if (pointerType !== "touch") open();
+        });
         mark.addEventListener("focus", open);
         mark.addEventListener("click", open);
         element.append(mark);
