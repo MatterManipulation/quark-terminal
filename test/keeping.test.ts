@@ -3,11 +3,13 @@
 // what it no longer shows isn't left there. On the test's clock, in a folder
 // of its own.
 
-import { mkdir, readFile, rm, truncate, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "@effect/vitest";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
+import * as Fiber from "effect/Fiber";
 import * as Queue from "effect/Queue";
 import * as Scope from "effect/Scope";
 import * as SubscriptionRef from "effect/SubscriptionRef";
@@ -34,11 +36,9 @@ const kept = Effect.gen(function* () {
   const wrote = yield* Queue.unbounded<"whole" | "redrawn" | "failed">();
   const screens: Screens = {
     ...onDisk,
-    keep: (id, screen) =>
-      Effect.tap(onDisk.keep(id, screen), (done) => Queue.offer(wrote, done ? "whole" : "failed")),
-    redraw: (id, bytes, rest) =>
-      Effect.tap(onDisk.redraw(id, bytes, rest), (done) =>
-        Queue.offer(wrote, done ? "redrawn" : "failed"),
+    keep: (id, screen, over) =>
+      Effect.tap(onDisk.keep(id, screen, over), (done) =>
+        Queue.offer(wrote, done ? (over > 0 ? "redrawn" : "whole") : "failed"),
       ),
   };
   const { terminals, home, list, scope } = yield* registryOn(
@@ -116,6 +116,40 @@ it.effect(
       expect(resized.how).toBe("whole");
       yield* readsBack(resized.data, terminal);
     }),
+);
+
+it.effect("lines that settle while a full-screen program shows its own screen stay kept", () =>
+  Effect.gen(function* () {
+    const { terminal, saved } = yield* kept;
+    for (const printed of [
+      `${HISTORY}$ program\x1b[?1049h\x1b[Hin its own screen`,
+      "\x1b[3J\x1b[2J\x1b[5;1Hpaints it over",
+      `\x1b[?1049l${HISTORY}`,
+      `${HISTORY}$ another\x1b[?47h`,
+      "\x1b[?47l",
+      "and on",
+      HISTORY,
+    ]) {
+      yield* terminal.print(printed);
+      const { how, data } = yield* saved;
+      expect(how).toBe("redrawn");
+      yield* readsBack(data, terminal);
+    }
+    // At another size, whole only once.
+    yield* terminal.print(`${HISTORY}\x1b[?1049h\x1b[Hown`);
+    expect((yield* saved).how).toBe("redrawn");
+    yield* terminal.resize("pane-test", 70, 11);
+    for (const how of ["whole", "redrawn", "redrawn"]) {
+      yield* terminal.print(how === "whole" ? "\x1b[H" : "paints ");
+      const inside = yield* saved;
+      expect(inside.how).toBe(how);
+      yield* readsBack(inside.data, terminal);
+    }
+    yield* terminal.print(`\x1b[?1049l${HISTORY}`);
+    const left = yield* saved;
+    expect(left.how).toBe("redrawn");
+    yield* readsBack(left.data, terminal);
+  }),
 );
 
 it.effect("a screen kept is kept whole again once it has doubled", () =>
@@ -204,14 +238,25 @@ describe("what leaves the terminal leaves the disk as it is next kept", () => {
     }),
   );
 
-  it.effect("cleared from Terminal's menu", () =>
+  it.effect.each<[string, string, (terminal: Terminal) => Effect.Effect<unknown>]>([
+    ["cleared from Terminal's menu", "still", (terminal) => terminal.clear],
+    ["reset", "still", (terminal) => terminal.print("\x1bc")],
+    ["reset in a full-screen program", "\x1b[?1049h", (terminal) => terminal.print("\x1bc")],
+    // Lines settled in there, where xterm marks none.
+    ["reset in one it was kept in", `${HISTORY}\x1b[?1049h`, (terminal) => terminal.print("\x1bc")],
+    [
+      "cleared after a full-screen program it was kept in",
+      `${HISTORY}\x1b[?1049h`,
+      (terminal) => terminal.print("\x1b[?1049l\x1b[3J"),
+    ],
+  ])("%s, as much printed since", ([, then, gone]) =>
     Effect.gen(function* () {
       const { terminal, saved } = yield* kept;
-      yield* terminal.print(`${scrolled}still`);
+      yield* terminal.print(`${scrolled}${then}`);
       expect((yield* saved).data).toContain("secret");
-      yield* terminal.clear;
+      yield* gone(terminal);
       // As much again since, so its lines are where the cleared ones were.
-      yield* terminal.print(HISTORY.repeat(9));
+      yield* terminal.print(HISTORY.repeat(11));
       const { data } = yield* saved;
       expect(data).not.toContain("secret");
       yield* readsBack(data, terminal);
@@ -273,13 +318,27 @@ it.effect("a screen that couldn't be kept is kept whole next, and until then is 
   }),
 );
 
-it.effect("a screen whose last character a crash cut is read without it", () =>
+it.effect("stopped just as its lines settle, it is kept with them as Terminal stops", () =>
   Effect.gen(function* () {
-    const folder = yield* homeWith();
-    const screens = yield* openScreens(folder);
-    const file = join(folder, "t0.ans");
-    yield* Effect.promise(() => writeFile(file, "kept 日"));
-    yield* Effect.promise(() => truncate(file, "kept ".length + 2));
-    expect(yield* screens.read("t0")).toEqual({ kind: "screen", data: "kept " });
+    const { terminal, file, scope } = yield* kept;
+    const { twin } = terminal;
+    const { settle } = twin;
+    const settled = yield* Deferred.make<void>();
+    // The keeping stops at its worst moment: these lines settled, none written.
+    Object.assign(twin, {
+      settle: (line: number) => {
+        settle(line);
+        Object.assign(twin, { settle });
+        Fiber.getCurrent()?.interruptUnsafe();
+        Deferred.doneUnsafe(settled, Effect.void);
+      },
+    });
+    yield* terminal.print(`between ${HISTORY}`);
+    yield* TestClock.adjust(CHECKPOINT_MS);
+    yield* Deferred.await(settled);
+    yield* Scope.close(scope, Exit.void);
+    const data = yield* Effect.promise(() => readFile(file, "utf8"));
+    expect(data).toContain("between ");
+    yield* readsBack(data, terminal);
   }),
 );

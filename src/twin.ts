@@ -50,12 +50,6 @@ export interface Twin {
   readonly clear: () => void;
 }
 
-/** What only xterm's core does: marks a line of the normal screen while a
- * full-screen program shows its own, and makes another buffer as it resets. */
-interface Core {
-  readonly buffers: { readonly normal: { readonly addMarker: (line: number) => IMarker } };
-}
-
 interface Parsing extends Chunk {
   readonly token: string | undefined;
   readonly marks: Met[];
@@ -85,9 +79,26 @@ function build(cols: number, rows: number, scrollback: number): Twin {
   xterm.loadAddon(new Unicode11Addon());
   xterm.unicode.activeVersion = "11";
   const sequence = new SequenceTracker();
-  const { buffers } = (xterm as unknown as { _core: Core })._core;
-  let last: { readonly marker: IMarker; readonly of: Core["buffers"]["normal"] } | undefined;
-  xterm.onResize(() => last?.marker.dispose());
+  // The settled line. While a full-screen program shows its own screen xterm
+  // marks none, and nothing but a resize or a reset moves the normal one's: one
+  // settled then is its number, marked as the program ends.
+  let settled: IMarker | number | undefined;
+  const settle = (line: number | undefined) => {
+    if (typeof settled === "object") settled.dispose();
+    const { type, baseY, cursorY } = xterm.buffer.active;
+    settled =
+      line === undefined || type === "alternate"
+        ? line
+        : xterm.registerMarker(line - baseY - cursorY);
+  };
+  xterm.onResize(() => settle(undefined));
+  xterm.buffer.onBufferChange(() => {
+    if (typeof settled === "number") settle(settled);
+  });
+  xterm.parser.registerEscHandler({ final: "c" }, () => {
+    settle(undefined);
+    return false;
+  });
   // The write being parsed: xterm calls back only while it parses one.
   let parsing: Parsing = { token: undefined, marks: [], answers: [], title: undefined };
   const met = (ident: number, data: string) => {
@@ -115,15 +126,14 @@ function build(cols: number, rows: number, scrollback: number): Twin {
     xterm,
     serializer,
     unfinished: () => sequence.unfinished,
-    settle: (line) => {
-      last?.marker.dispose();
-      last = { marker: buffers.normal.addMarker(line), of: buffers.normal };
+    settle,
+    settled: () => {
+      if (typeof settled !== "object") return settled;
+      return settled.isDisposed ? undefined : settled.line;
     },
-    settled: () =>
-      last && !last.marker.isDisposed && last.of === buffers.normal ? last.marker.line : undefined,
     clear: () => {
       // xterm leaves its marks where they were.
-      last?.marker.dispose();
+      settle(undefined);
       xterm.clear();
     },
     // Never left half done: the next write's marks would be read as this one's.

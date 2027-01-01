@@ -94,7 +94,7 @@ export const screensOf = (keeping: Ref.Ref<Effect.Effect<unknown>>) =>
     const stopAsked = yield* Deferred.make<void>();
     const twoAtOnce = yield* Deferred.make<void>();
     const hold = Effect.flatten(Ref.get(keeping));
-    const write = (_id: string, screen: string | undefined) =>
+    const keep = (_id: string, screen: string | undefined) =>
       Effect.uninterruptibleMask((restore) =>
         Effect.gen(function* () {
           const now = yield* Ref.updateAndGet(writing, (n) => n + 1);
@@ -111,8 +111,7 @@ export const screensOf = (keeping: Ref.Ref<Effect.Effect<unknown>>) =>
       );
     const screens: Screens = {
       read: () => Effect.succeed({ kind: "none" }),
-      keep: write,
-      redraw: (id, _bytes, rest) => write(id, rest),
+      keep,
       remove: (id) => Ref.update(removed, (was) => [...was, id]),
     };
     return {

@@ -185,14 +185,10 @@ const keep = ({ context }: Registry, { terminal, keptAt }: Held) =>
     // before the twin's settled line moves on, or the lines between are lost.
     yield* Ref.set(keptAt, keptWholeNext(was.seq));
     const { over, data, now, cols, rows } = yield* toKeep(terminal, was);
-    const { screens, list } = context;
-    if (over !== undefined) {
-      if (yield* screens.redraw(terminal.id, over, data)) yield* Ref.set(keptAt, now);
-      return;
-    }
-    if (!(yield* screens.keep(terminal.id, data))) return;
+    if (!(yield* context.screens.keep(terminal.id, data, over))) return;
     yield* Ref.set(keptAt, now);
-    yield* list
+    if (over > 0) return;
+    yield* context.list
       .change((draft) => {
         const each = draft.terminals.find((one) => one.id === terminal.id);
         if (each) Object.assign(each, { cols, rows });
@@ -201,7 +197,7 @@ const keep = ({ context }: Registry, { terminal, keptAt }: Held) =>
   });
 
 /** What is written to keep its screen: `data` in place of what the kept one
- * holds `over` so many bytes, or of all of it; and how it is kept `now`. */
+ * holds `over` so many bytes, all of it at 0; and how it is kept `now`. */
 const toKeep = (terminal: Terminal, was: KeptAt) =>
   Effect.gen(function* () {
     const { twin } = terminal;
@@ -217,11 +213,11 @@ const toKeep = (terminal: Terminal, was: KeptAt) =>
       }
     }
     const drawn = yield* terminal.drawn;
-    if (!drawn) return { over: undefined, data: undefined, now: keptWholeNext(seq), cols, rows };
+    if (!drawn) return { over: 0, data: undefined, now: keptWholeNext(seq), cols, rows };
     const data = drawn.lines + drawn.rest;
     if (drawn.lines) twin.settle(drawn.end - 1);
     const now = { seq, lines: Buffer.byteLength(drawn.lines), most: 2 * Buffer.byteLength(data) };
-    return { over: undefined, data, now, cols, rows };
+    return { over: 0, data, now, cols, rows };
   }).pipe(terminal.between);
 
 /** What it printed since its screen was last kept is kept `CHECKPOINT_MS`
