@@ -112,10 +112,10 @@ const MEASURE_CSS =
   ":host{user-select:none;-webkit-user-select:none;pointer-events:none}" +
   ".xterm-char-measure-element{display:inline-block;visibility:hidden;position:absolute;top:0;left:-9999em;line-height:normal;user-select:none;-webkit-user-select:none}";
 
-/** Moves xterm's width-measurement container into a contained shadow root so
- * each unseen glyph's text write and `offsetWidth` read stays inside it
- * instead of invalidating styles across ancestors with `:has()`. Leaves
- * everything untouched when xterm's DOM isn't what we expect. */
+/** Puts the element xterm measures characters in out of reach of the page's
+ * styles, in a shadow root: Matter's window has rules on what is inside it
+ * (`:has()`), so for each character the browser went over the whole window.
+ * Left where it is when it isn't what xterm 6.0.0 makes. */
 export function isolateWidthMeasure(root: HTMLElement | undefined): HTMLElement | undefined {
   const helpers = root?.querySelector(".xterm-helpers");
   if (!(helpers instanceof HTMLElement)) return undefined;
