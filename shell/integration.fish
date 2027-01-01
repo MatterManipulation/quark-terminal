@@ -89,10 +89,10 @@ function __mt_dispatch
     test -f "$file"; or return 0
     set -l payload (string collect -N <"$file")
     command rm -f -- "$file"
-    set -l lines (string split \n -- "$payload")
+    set -l lines (string split -m 3 \n -- "$payload")
     test (count $lines) -ge 4; or return 0
     set -l run $lines[1]
-    set -l cmd (string join \n -- $lines[4..-1] | string collect -N)
+    set -l cmd $lines[4]
     test -n "$run"; or return 0
     set -l why
     if test "$lines[2]" != "$__mt_gen"; or test "$lines[3]" != (__mt_escape "$PWD")
