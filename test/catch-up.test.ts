@@ -242,17 +242,35 @@ test("a new pane on a kept screen goes on from it when little was printed, else 
   expect(near.afters()).toEqual([1]);
   await near.answer(printed([1 + STEPS_BACK, "b"]));
   // In sight, a pane far behind goes on as it did.
-  back.want(1_000);
+  const further = 1_000 + STEPS_BACK;
+  back.want(further);
   await settled();
   expect(near.afters()).toEqual([1, 1 + STEPS_BACK]);
-  await near.answer(printed([1_000, "c"]));
+  await near.answer(printed([further, "c"]));
   expect(shown(screen)).toBe("abc");
   back.stop();
   const far = asked();
-  catchUp({ ask: far.ask, screen, heard: () => undefined }).want(1_001 + STEPS_BACK);
+  catchUp({ ask: far.ask, screen, heard: () => undefined }).want(further + 1 + STEPS_BACK);
   await settled();
   expect(far.afters()).toEqual([undefined]);
-  await far.answer(snapshot(1_001 + STEPS_BACK, "whole"));
+  await far.answer(snapshot(further + 1 + STEPS_BACK, "whole"));
+  expect(shown(screen)).toBe("whole");
+});
+
+test("a kept screen far behind is asked for whole again when its first pull is taken away", async () => {
+  const screen = screenOf();
+  const last = asked();
+  const left = catchUp({ ask: last.ask, screen, heard: () => undefined });
+  left.want(1);
+  await settled();
+  await last.answer(snapshot(1, "a"));
+  left.stop();
+  const terminal = asked();
+  catchUp({ ask: terminal.ask, screen, heard: () => undefined }).want(2 + STEPS_BACK);
+  await settled();
+  await terminal.answer({ ok: false, reason: "interrupted" });
+  expect(terminal.afters()).toEqual([undefined, undefined]);
+  await terminal.answer(snapshot(2 + STEPS_BACK, "whole"));
   expect(shown(screen)).toBe("whole");
 });
 

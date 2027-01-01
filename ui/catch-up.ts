@@ -60,13 +60,13 @@ export function catchUp<E extends Shown>(pane: {
   let wanted: number | undefined;
   let pulling = false;
   let stopped = false;
+  /** It has drawn an answer: what its screen shows is no longer another's. */
   let begun = false;
   /** The step to ask from: undefined for the whole screen, as when a screen
    * kept from before this pane is far behind. */
   const askFrom = async () => {
     const at = await screen.cursor();
     const far = !begun && at !== undefined && wanted !== undefined && wanted - at > STEPS_BACK;
-    begun = true;
     return far ? undefined : at;
   };
   /** Stops reading, said on the pane; the next asks for the whole screen. */
@@ -88,6 +88,7 @@ export function catchUp<E extends Shown>(pane: {
           return stopsWith(STOPPED_READING);
         }
         await screen.draw(answer.value);
+        begun = true;
         heard({ kind: "drawn", unavailable: screen.unavailable() });
         // Caught up: nothing new, or drawn as far as the feed has said. A
         // pane that must start over (`at` undefined) asks for the screen.

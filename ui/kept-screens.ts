@@ -56,8 +56,10 @@ export class KeptScreens {
   private open = false;
   private most = KEPT_BYTES;
 
-  /** A pane leaves its screen: kept if it fits, else gone. */
+  /** A pane leaves its screen: kept if it fits, else gone, in place of one
+   * the terminal already has here. */
   leave(id: string, screen: PaneScreen): void {
+    keep((one) => one.window !== this || one.id !== id);
     // One that couldn't be shown has nothing worth keeping.
     if (!this.open || screen.unavailable()) {
       screen.dispose();
@@ -67,11 +69,15 @@ export class KeptScreens {
     trim(this.most);
   }
 
-  /** The screen a pane of terminal `id` goes on with, if it is kept. */
+  /** The screen a pane of terminal `id` goes on with, if it is kept. One that
+   * turned out too large to show just after its pane left is gone: a new one
+   * asks again, and says so. */
   take(id: string): PaneScreen | undefined {
     const one = kept.find((each) => each.window === this && each.id === id);
     kept = kept.filter((each) => each !== one);
-    return one?.screen;
+    if (!one?.screen.unavailable()) return one?.screen;
+    one.screen.dispose();
+    return undefined;
   }
 
   /** Lets go of the screens of terminals that are no longer there. */

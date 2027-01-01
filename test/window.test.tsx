@@ -15,6 +15,7 @@ import { FitAddon } from "@xterm/addon-fit";
 import { SearchAddon } from "@xterm/addon-search";
 import { Terminal } from "@xterm/xterm";
 import { act, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
 import {
@@ -534,6 +535,12 @@ const snapshot = (seq: number): Reply => ({
   } satisfies Pull,
 });
 
+/** What a pane is told of a screen too large to send. */
+const tooLarge = (seq: number): Reply => ({
+  ok: true,
+  value: { ...(snapshot(seq) as { value: Pull }).value, data: null } as Pull,
+});
+
 /** Whether each watched element has a box on the page, as the browser tells
  * whoever watches it: jsdom lays nothing out, so the test says. */
 const watching = new Map<Element, (drawn: boolean) => void>();
@@ -831,6 +838,10 @@ test("one terminal leaves out the tab strip; several show named tabs", async () 
 
 // —— Going back to a tab ——
 
+/** Draws Terminal's window at terminal `id`. */
+const showing = (terminal: ReturnType<typeof portOf>, id: string) =>
+  draw(<TerminalsPlace params={{ terminal: id }} client={{} as never} />, terminal);
+
 /** Terminal's window on two tabs, api and docs, each screen it draws the
  * test's; `at` goes to a tab, and `drawn` has each screen made, in order. */
 async function twoTabs() {
@@ -844,10 +855,7 @@ async function twoTabs() {
     return screen;
   });
   HTMLElement.prototype.scrollIntoView ??= () => {};
-  const at = (id: string) =>
-    act(async () =>
-      draw(<TerminalsPlace params={{ terminal: id }} client={{} as never} />, terminal),
-    );
+  const at = (id: string) => act(async () => showing(terminal, id));
   await terminal.send("view", viewOf([row("tapi00", "api"), row("tdocs0", "docs")]));
   await at("tapi00");
   await terminal.send("feed", feed(5));
@@ -891,6 +899,36 @@ test("back at a tab, its terminal goes on from where it was drawn, and heard not
     expect(terminal.of("input").map((each) => (each.input as { data: string }).data)).toEqual([
       "y",
     ]);
+  } finally {
+    restore();
+  }
+});
+
+test("left just as its screen turns out too large to show, a terminal is drawn afresh, and says so", async () => {
+  const { terminal, drawn, at, restore } = await twoTabs();
+  try {
+    const api = drawn[0] as ReturnType<typeof screenOf>;
+    await terminal.send("feed", feed(6));
+    await written();
+    // The tab changes while the answer is being drawn, before it is said.
+    const reset = api.term.reset.bind(api.term);
+    vi.spyOn(api.term, "reset").mockImplementationOnce(() => {
+      reset();
+      flushSync(() => showing(terminal, "tdocs0"));
+    });
+    await act(async () => terminal.of("pull").at(-1)?.answer(tooLarge(6)));
+    await written();
+    expect(api.term.dispose).not.toHaveBeenCalled();
+    await at("tapi00");
+    await written();
+    expect(api.term.dispose).toHaveBeenCalledTimes(1);
+    expect(drawn).toHaveLength(3);
+    expect(terminal.of("pull").at(-1)?.input).toEqual({ id: "tapi00" });
+    await act(async () => terminal.of("pull").at(-1)?.answer(tooLarge(6)));
+    await written();
+    expect(document.body.textContent).toContain("too large to show here");
+    await act(async () => drawn[2]?.term.input("rm"));
+    expect(terminal.of("input")).toEqual([]);
   } finally {
     restore();
   }

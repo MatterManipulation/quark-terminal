@@ -99,6 +99,17 @@ test("a screen taken is its pane's alone; one too large to show, or left as the 
   expect(taken.gone).toBe(true);
 });
 
+test("a terminal left twice has one screen kept, the one left last", () => {
+  const [screens, other] = [windowOf(), windowOf()];
+  const [older, newer, others] = [screenOf(100), screenOf(100), screenOf(100)];
+  other.leave("tapi00", others.screen);
+  screens.leave("tapi00", older.screen);
+  screens.leave("tapi00", newer.screen);
+  expect([older.gone, newer.gone, others.gone]).toEqual([true, false, false]);
+  expect(screens.take("tapi00")).toBe(newer.screen);
+  expect(screens.take("tapi00")).toBeUndefined();
+});
+
 test("a window waiting for its quark's next run keeps nothing of the last, and keeps again after", async () => {
   const ROWS = [{ id: "tapi00" }];
   let screens: KeptScreens | undefined;
