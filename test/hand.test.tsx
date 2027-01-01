@@ -17,6 +17,8 @@ import {
   type TerminalsView,
 } from "../src/model.js";
 import { settings, terminalsService } from "../src/service.js";
+import { HOLD_MS } from "../ui/pane-hand.js";
+import { SCROLLED } from "../ui/pane-touch.js";
 import { TerminalsPlace } from "../ui/TerminalsPlace.js";
 import * as xtermDrawing from "../ui/xterm.js";
 
@@ -567,13 +569,14 @@ test("the card's edit and its denial each have a way back, and only a field pres
   }
 });
 
-test("Back closes a command's tools before it leaves the terminal", async () => {
-  const { frame, port } = await open(viewOf({ terminals: [row("tapi00", "api")] }), {
-    terminal: "tapi00",
-  });
+/** A terminal with one command in it, the tools of its mark open. */
+async function marked() {
+  const opened = await open(viewOf({ terminals: [row("tapi00", "api")] }), { terminal: "tapi00" });
+  const { port } = opened;
   // xterm.js draws a mark's cell only once it is laid out: the page has it at once.
   const cell = document.createElement("div");
-  document.querySelector(".terminal-pane")?.append(cell);
+  const pane = document.querySelector<HTMLElement>(".terminal-pane");
+  pane?.append(cell);
   vi.spyOn(term, "registerDecoration").mockReturnValue({
     onRender: (draw: (element: HTMLElement) => void) => draw(cell),
     dispose: () => {},
@@ -589,15 +592,67 @@ test("Back closes a command's tools before it leaves the terminal", async () => 
   }));
   await act(async () => port.set(terminalsService.feed, { seq: 1, owner: null }, { id: "tapi00" }));
   await act(async () => vi.waitFor(() => expect(button("ls")).toBeDefined()));
-  const tools = () => document.querySelector('[role="dialog"][aria-label="Command"]');
   await press("ls");
+  const tools = () => document.querySelector('[role="dialog"][aria-label="Command"]');
   expect(tools()).not.toBeNull();
+  /** A finger on the output, `x` from its left edge. */
+  const finger = (type: string, x: number, more: PointerEventInit = {}) =>
+    act(async () => {
+      const init = { bubbles: true, cancelable: true, pointerType: "touch", isPrimary: true };
+      pane?.dispatchEvent(new PointerEvent(type, { ...init, clientX: x, clientY: 90, ...more }));
+    });
+  return { ...opened, pane, tools, finger };
+}
+
+test("Back closes a command's tools before it leaves the terminal", async () => {
+  const { frame, tools } = await marked();
   await act(async () => expect(frame.back()).toBe("closed"));
   expect(tools()).toBeNull();
   expect(frame.actions().dock?.label).not.toBe("New terminal");
   // Nothing is open over it now: Back leaves.
   await act(async () => void frame.back());
   expect(frame.actions().dock?.label).toBe("New terminal");
+});
+
+test.each(["pointercancel", "pointerup"])(
+  "a swipe from the edge finds a command's tools open, and its Back closes them alone (%s)",
+  async (ends) => {
+    const { frame, tools, finger } = await marked();
+    await finger("pointerdown", 4);
+    await finger("pointermove", 60);
+    // However slow: a finger gone from the tools has left nothing, as a mouse would.
+    await act(() => new Promise<void>((done) => setTimeout(done, 500)));
+    await finger(ends, 200);
+    expect(tools()).not.toBeNull();
+    await act(async () => expect(frame.back()).toBe("closed"));
+    expect(tools()).toBeNull();
+    expect(frame.actions().dock?.label).not.toBe("New terminal");
+  },
+);
+
+test("a tap, a hold, a second finger and a scroll each close a command's tools", async () => {
+  const { tools, finger, pane } = await marked();
+  await finger("pointerdown", 90);
+  expect(tools()).not.toBeNull();
+  await finger("pointerup", 92);
+  expect(tools()).toBeNull();
+
+  await press("ls");
+  await finger("pointerdown", 90);
+  await act(() => new Promise<void>((done) => setTimeout(done, HOLD_MS + 50)));
+  expect(tools()).toBeNull();
+  await finger("pointerup", 90);
+
+  await press("ls");
+  await finger("pointerdown", 90);
+  await finger("pointerdown", 160, { isPrimary: false });
+  expect(tools()).toBeNull();
+  await finger("pointerup", 90);
+
+  await press("ls");
+  await finger("pointerdown", 90);
+  await act(async () => void pane?.firstElementChild?.dispatchEvent(new Event(SCROLLED)));
+  expect(tools()).toBeNull();
 });
 
 test("closing a terminal on its own page returns to the list, not to the next terminal", async () => {

@@ -11,7 +11,7 @@ import { DRAG_PX, SCROLLED } from "./pane-touch.js";
 export const HOLD_MS = 450;
 /** How far a tap's finger may drift, as Chromium has it: further than a drag's
  * first step, or a tap between the two would do nothing. */
-const TAP_PX = 15;
+export const TAP_PX = 15;
 /** How often a line comes while a selection is drawn past the pane's edge. */
 export const EDGE_MS = 50;
 

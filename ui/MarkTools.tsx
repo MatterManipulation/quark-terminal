@@ -18,6 +18,8 @@ import {
 import { agentLabel, type BlockInfo } from "../src/model.js";
 import { terminalsService } from "../src/service.js";
 import { Icon, type IconName } from "./icons.js";
+import { HOLD_MS, TAP_PX } from "./pane-hand.js";
+import { SCROLLED } from "./pane-touch.js";
 
 export function MarkTools({
   terminal,
@@ -46,10 +48,11 @@ export function MarkTools({
   const ref = useRef<HTMLDivElement>(null);
   const problem = output.problem ?? rerun.problem;
   const place = usePlace(ref, at, clear, onClose);
-  useLeaving(ref, onClose);
-  useDismiss(ref, onClose);
+  const inHand = useInHand();
+  useLeaving(ref, inHand, onClose);
+  useDismiss(ref, inHand, onClose);
   // Back closes them before it leaves the terminal.
-  useEscapeToClose(onClose, useInHand(), () => ref.current);
+  useEscapeToClose(onClose, inHand, () => ref.current);
 
   // What a refusal said is said beside the tools; the kit's Copy says it couldn't copy.
   const copyOutput = async () => {
@@ -198,8 +201,11 @@ function usePlace(
 
 /** The tools go on Escape, a press outside them and the marks, a wheel over
  * the screen (the command moves), or Matter's window losing focus. Escape is
- * kept from the shell only when focus is in the tools or on a mark. */
-function useDismiss(tools: RefObject<HTMLElement | null>, onClose: () => void) {
+ * kept from the shell only when focus is in the tools or on a mark.
+ *
+ * In the hand a press is a tap as it ends, or a hold: a swipe from the edge
+ * starts as one too, and its Back must find the tools still open. */
+function useDismiss(tools: RefObject<HTMLElement | null>, inHand: boolean, onClose: () => void) {
   const close = useEffectEvent(onClose);
   useEffect(() => {
     const inside = (target: EventTarget | null) =>
@@ -214,24 +220,53 @@ function useDismiss(tools: RefObject<HTMLElement | null>, onClose: () => void) {
       }
       close();
     };
-    const press = ({ target }: PointerEvent) => {
-      if (!inside(target) && !onMark(target)) close();
+    /** Where a finger came down elsewhere, while it may still be a tap. */
+    let from: { x: number; y: number } | undefined;
+    let hold: ReturnType<typeof setTimeout> | undefined;
+    const over = () => {
+      clearTimeout(hold);
+      from = undefined;
+    };
+    const press = ({ target, isPrimary, clientX: x, clientY: y }: PointerEvent) => {
+      over();
+      if (inside(target) || onMark(target)) return;
+      // A second finger is no swipe's: it sizes the words.
+      if (!inHand || !isPrimary) return close();
+      from = { x, y };
+      hold = setTimeout(close, HOLD_MS);
+    };
+    const drift = ({ clientX, clientY }: PointerEvent) => {
+      if (from && Math.hypot(clientX - from.x, clientY - from.y) > TAP_PX) over();
+    };
+    const lift = () => {
+      if (from) close();
+      over();
     };
     const wheel = ({ target }: WheelEvent) => {
       if (!inside(target)) close();
     };
     document.addEventListener("keydown", key, true);
     document.addEventListener("pointerdown", press, true);
+    document.addEventListener("pointermove", drift, true);
+    document.addEventListener("pointerup", lift, true);
+    document.addEventListener("pointercancel", over, true);
+    const scrolled = () => close();
+    document.addEventListener(SCROLLED, scrolled, true);
     const blur = () => close();
     document.addEventListener("wheel", wheel, { capture: true, passive: true });
     window.addEventListener("blur", blur);
     return () => {
       document.removeEventListener("keydown", key, true);
+      over();
       document.removeEventListener("pointerdown", press, true);
+      document.removeEventListener("pointermove", drift, true);
+      document.removeEventListener("pointerup", lift, true);
+      document.removeEventListener("pointercancel", over, true);
+      document.removeEventListener(SCROLLED, scrolled, true);
       document.removeEventListener("wheel", wheel, { capture: true });
       window.removeEventListener("blur", blur);
     };
-  }, [tools]);
+  }, [tools, inHand]);
 }
 
 /** How long the pointer may be off the tools and every mark before they go. */
@@ -240,7 +275,7 @@ const LEAVE_MS = 300;
 /** Closes the tools a moment after the pointer is on neither them nor a mark,
  * unless focus is in them. Told by where the pointer is, not by the marks
  * there were as they opened: marks are drawn again as the terminal prints. */
-function useLeaving(tools: RefObject<HTMLElement | null>, onClose: () => void) {
+function useLeaving(tools: RefObject<HTMLElement | null>, inHand: boolean, onClose: () => void) {
   const close = useEffectEvent(onClose);
   useEffect(() => {
     let leaving: ReturnType<typeof setTimeout> | undefined;
@@ -254,7 +289,9 @@ function useLeaving(tools: RefObject<HTMLElement | null>, onClose: () => void) {
         if (!tools.current?.contains(document.activeElement)) close();
       }, LEAVE_MS);
     };
-    const moved = ({ target }: PointerEvent) => {
+    const moved = ({ target, pointerType }: PointerEvent) => {
+      // In the hand a finger that moves is a swipe's or a scroll's (`useDismiss`).
+      if (inHand && pointerType === "touch") return;
       const on =
         target instanceof Element &&
         (tools.current?.contains(target) || target.closest(".terminal-mark") !== null);
@@ -272,5 +309,5 @@ function useLeaving(tools: RefObject<HTMLElement | null>, onClose: () => void) {
       document.removeEventListener("pointermove", moved);
       document.documentElement.removeEventListener("pointerleave", left);
     };
-  }, [tools]);
+  }, [tools, inHand]);
 }
