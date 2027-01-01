@@ -10,7 +10,7 @@ import { Unicode11Addon } from "@xterm/addon-unicode11";
 import { type IMarker, Terminal as Xterm } from "@xterm/headless";
 import * as Effect from "effect/Effect";
 import type * as Scope from "effect/Scope";
-import { type Mark, PRIVATE_OSC, PROMPT_OSC, readMark } from "./marks.js";
+import { LINK_OSC, type Mark, PRIVATE_OSC, PROMPT_OSC, readMark } from "./marks.js";
 import { SequenceTracker } from "./vt.js";
 
 /** A trusted mark, where the cursor was when the twin met it: its line, kept
@@ -125,6 +125,9 @@ function build(cols: number, rows: number, scrollback: number): Twin {
     met(PRIVATE_OSC, data);
     return true;
   });
+  // Links aren't the twin's to open or to keep: xterm would hold a marker for
+  // each, and go over all of them at every line that leaves a full history.
+  xterm.parser.registerOscHandler(LINK_OSC, () => true);
   xterm.onData((data) => parsing.answers.push(data));
   xterm.onBinary((data) => parsing.answers.push(data));
   xterm.onTitleChange((title) => {
