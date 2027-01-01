@@ -29,6 +29,8 @@
 // A value escapes `\` as `\\`, `;` as `\x3b` and every control character as
 // `\xHH`, so it never ends the sequence.
 
+/** OSC 8, which makes what is printed after it a link. */
+export const LINK_OSC = 8;
 /** OSC 133, the prompt and command marks other terminals know too. */
 export const PROMPT_OSC = 133;
 /** Terminal's own marks, which no other program means. */

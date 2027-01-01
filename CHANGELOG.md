@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Output full of links to files, as `ls --hyperlink`, gcc and ripgrep print it, comes as fast as any other. Once a terminal's history was full, each such link slowed down every line after it: 20,000 lines with four links each took many seconds. Names linked to a file are no longer underlined unless you can open them; web links stay as they were.
 - A terminal running PowerShell 7.3 or later takes your commands: it printed a new prompt over and over and took none. Each command you type is a block with its output and status, as in the other shells.
 - A command you let an agent run no longer has its card over its output at the prompt while it runs; the card in the conversation shows that it runs, with its last lines.
 - With Terminal on more than one computer, the sidebar lists each computer's terminals under its name, with a **+** that opens a new terminal there. A computer that can't be reached keeps its terminals listed, dimmed. With one computer nothing changes.

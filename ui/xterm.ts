@@ -9,7 +9,7 @@ import { SearchAddon } from "@xterm/addon-search";
 import { Unicode11Addon } from "@xterm/addon-unicode11";
 import { type ITheme, Terminal } from "@xterm/xterm";
 import { type RefObject, useMemo, useSyncExternalStore } from "react";
-import { swallowMarks } from "../src/marks.js";
+import { LINK_OSC, swallowMarks } from "../src/marks.js";
 import type { Look } from "../src/model.js";
 import {
   matchColors,
@@ -54,6 +54,20 @@ function answerNothing(term: Terminal) {
   swallowMarks(parser);
 }
 
+/** Links to what xterm never opens, files above all (`ls --hyperlink`, gcc),
+ * are left out. It would hold a marker for each, and go over all of them at
+ * every line that leaves a full history. Paths are links by `linksIn`. */
+function onlyWebLinks({ parser }: Terminal) {
+  let within = false;
+  parser.registerOscHandler(LINK_OSC, (data) => {
+    const url = data.slice(data.indexOf(";") + 1);
+    // What ends or follows a web link is xterm's too, to end it.
+    const passes = within || /^https?:/i.test(url);
+    within = passes && url !== "";
+    return !passes;
+  });
+}
+
 /** The contrast every foreground is nudged to on what it is drawn on, as
  * programs tuned for another theme would otherwise fade: off when the person
  * keeps programs' exact colours. */
@@ -92,6 +106,7 @@ export function draw(
   const search = new SearchAddon();
   term.loadAddon(search);
   answerNothing(term);
+  onlyWebLinks(term);
   term.open(element);
   // Matter's palette leaves its own keys (Ctrl+K off macOS) to the shell
   // while a terminal has focus.
