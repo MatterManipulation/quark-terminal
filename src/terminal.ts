@@ -14,6 +14,7 @@ import type * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import type { Dispatched } from "./commands.js";
+import { clearBlocks } from "./commands.js";
 import type { Binding } from "./dispatch.js";
 import { TerminalEnded, type TooManyTerminals } from "./errors.js";
 import { appended, EMPTY, type Log } from "./log.js";
@@ -197,6 +198,11 @@ const clear = (parts: Parts) =>
     yield* parts.serial(
       Effect.gen(function* () {
         parts.twin.xterm.clear();
+        yield* SubscriptionRef.update(parts.state, (was) => {
+          const { blocks, dropped } = clearBlocks(was.blocks);
+          for (const marker of dropped) marker.dispose();
+          return { ...was, blocks };
+        });
         yield* SubscriptionRef.update(parts.log, (was) =>
           appended(was, (seq) => ({ kind: "clear", seq })),
         );

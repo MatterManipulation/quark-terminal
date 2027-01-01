@@ -93,6 +93,9 @@ export const proposeResult = Schema.Struct({
 });
 export type ProposeAnswer = typeof proposeResult.Type;
 
+/** The commands a terminal remembers, newest kept, in the twin and in each pane. */
+export const BLOCKS_KEPT = 1_000;
+
 /** How long a proposal's call waits on its command once it runs, before
  * answering with its run to read later. */
 export const RUN_WAIT_MS = 30 * 60_000;

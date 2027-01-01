@@ -3,7 +3,7 @@
 // It owns its markers and decorations; `clear` takes them all away.
 
 import type { IDecoration, IMarker, Terminal } from "@xterm/xterm";
-import { agentLabel, type BlockInfo, type MarkAt } from "../src/model.js";
+import { agentLabel, BLOCKS_KEPT, type BlockInfo, type MarkAt } from "../src/model.js";
 
 interface PaneBlock {
   info: BlockInfo;
@@ -37,6 +37,7 @@ export class PaneMarks {
       this.blocks.set(info.id, block);
       this.decorate(block);
     }
+    this.trim();
   }
 
   /** Marks the twin met, as lines from the cursor once their chunk is written. */
@@ -64,6 +65,7 @@ export class PaneMarks {
       }
       this.decorate(block);
     }
+    this.trim();
   }
 
   /** Lines wrapped again at a new size: each mark spans its command anew. */
@@ -89,6 +91,18 @@ export class PaneMarks {
       block.end?.dispose();
     }
     this.blocks.clear();
+  }
+
+  /** Drops the oldest commands once past what the backend keeps. */
+  private trim() {
+    for (const [id, block] of this.blocks) {
+      if (this.blocks.size <= BLOCKS_KEPT) break;
+      this.blocks.delete(id);
+      block.decoration?.dispose();
+      block.prompt?.dispose();
+      block.output?.dispose();
+      block.end?.dispose();
+    }
   }
 
   private decorate(block: PaneBlock) {
