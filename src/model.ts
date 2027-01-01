@@ -221,8 +221,6 @@ export const viewSchema = Schema.Struct({
   proposals: Schema.Array(proposalSchema),
   /** The person's home folder, which rows show as `~`. */
   home: Schema.String,
-  /** Terminal's symbols font on disk, drawn behind the text font. */
-  symbols: Schema.String,
   /** The shells this computer has, the login shell first, for Settings. */
   shells: Schema.Array(Schema.Struct({ program: Schema.String, login: Schema.Boolean })),
 });

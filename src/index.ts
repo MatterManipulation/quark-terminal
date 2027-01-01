@@ -320,7 +320,6 @@ const started = Effect.gen(function* () {
     tabs: [],
     proposals: [],
     home: machine.home,
-    symbols: machine.symbols,
     shells: [...machine.shells],
   });
   const shell = Effect.gen(function* () {

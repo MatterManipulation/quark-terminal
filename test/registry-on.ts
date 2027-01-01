@@ -130,7 +130,6 @@ const EMPTY_VIEW: TerminalsView = {
   tabs: [],
   proposals: [],
   home: "/",
-  symbols: "",
   shells: [],
 };
 

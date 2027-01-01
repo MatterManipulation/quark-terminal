@@ -26,7 +26,6 @@ const withTerminal = Effect.gen(function* () {
     home,
     login: "/bin/zsh",
     shells: [{ program: "/bin/zsh", login: true }],
-    symbols: "",
     launch: launchIn(home),
   });
   const processes = Layer.succeed(

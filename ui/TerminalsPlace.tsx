@@ -197,7 +197,6 @@ function PaneOf({ id, view, shownIn, client, at, findRequest, on }: StageProps &
       client={client}
       focused={id === at.focused}
       home={view.home}
-      symbols={view.symbols}
       findRequest={findRequest}
       onFocus={() => at.focus(id)}
       onRestart={() => on.restart(id)}

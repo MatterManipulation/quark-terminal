@@ -63,7 +63,6 @@ const viewOf = (terminals: readonly TerminalRow[]): TerminalsView => ({
   tabs: terminals.map((each) => ({ terminal: each.id })),
   proposals: [],
   home: "/Users/sam",
-  symbols: "",
   shells: [],
 });
 
@@ -211,7 +210,6 @@ async function dropOn(here: boolean) {
           client={client(() => "/Users/sam/notes.md")}
           focused
           home="/Users/sam"
-          symbols=""
           findRequest={0}
           onFocus={() => {}}
           onRestart={() => {}}
@@ -270,7 +268,6 @@ test("a pasted file away from the terminal's computer types nothing; the pane sa
           client={client()}
           focused
           home="/Users/sam"
-          symbols=""
           findRequest={0}
           onFocus={() => {}}
           onRestart={() => {}}

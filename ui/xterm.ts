@@ -118,15 +118,17 @@ export function draw(
   // Matter's palette leaves its own keys (Ctrl+K off macOS) to the shell
   // while a terminal has focus.
   term.textarea?.setAttribute("data-matter-keeps-keys", "");
-  return {
-    term,
-    fit,
-    search,
-    dispose: () => {
-      term.dispose();
-      measureHost?.remove();
-    },
+  // Once it is in, a new terminal measures with it from the start.
+  if (!symbolsIn) {
+    unmeasured.add(term);
+    void loadSymbols();
+  }
+  const dispose = () => {
+    unmeasured.delete(term);
+    term.dispose();
+    measureHost?.remove();
   };
+  return { term, fit, search, dispose };
 }
 
 const MEASURE_CSS =
@@ -167,6 +169,15 @@ export function isolateWidthMeasure(root: HTMLElement | undefined): HTMLElement 
   shadow.append(style, container);
   helpers.append(host);
   return host;
+}
+
+/** Draws every glyph again at its own width. xterm keeps the width it first
+ * measured, another font's for an icon drawn before the symbols font came,
+ * until its font setting changes. */
+function measureAgain(term: Terminal): void {
+  const font = term.options.fontFamily;
+  term.options.fontFamily = `${font}, monospace`;
+  term.options.fontFamily = font;
 }
 
 /** A drawn terminal's look as the person's settings and appearance are now. */
@@ -214,18 +225,40 @@ function resolved(role: string, within?: Element): Rgba {
 /** Terminal's symbols font, behind every terminal's text font: the icons
  * people's prompts draw (Nerd Font symbols) without anyone installing it. */
 export const SYMBOLS_FONT = "Terminal Symbols";
-let symbolsLoaded: Promise<boolean> | undefined;
+let symbols: Promise<boolean> | undefined;
+let symbolsIn = false;
+/** The terminals drawn before it came, which may be never. */
+const unmeasured = new Set<Terminal>();
 
-/** Loads the symbols font once for every pane; true once it can draw. */
-export function loadSymbols(url: string): Promise<boolean> {
-  symbolsLoaded ??= new FontFace(SYMBOLS_FONT, `url("${url}")`)
-    .load()
-    .then((face) => {
-      document.fonts.add(face);
+/** The characters the symbols font has: private use, and a few outside it. */
+const SYMBOLS_RANGE =
+  "U+23FB-23FE, U+2630, U+2665, U+26A1, U+276C-2771, U+2B58, U+E000-F8FF, U+F0000-FFFFF";
+
+/** Gives the page the symbols font, once for every pane, and answers whether
+ * it came; one that failed is given again to the next pane. The browser
+ * fetches it only when a screen shows one of its characters that the text
+ * font lacks, and keeps it: like this module's, its address names the
+ * package's revision. */
+export function loadSymbols(): Promise<boolean> {
+  if (symbols) return symbols;
+  const file = new URL("./files/SymbolsNerdFontMono-Regular.woff2", import.meta.url);
+  file.search = new URL(import.meta.url).search;
+  const face = new FontFace(SYMBOLS_FONT, `url("${file}")`, { unicodeRange: SYMBOLS_RANGE });
+  document.fonts.add(face);
+  symbols = face.loaded.then(
+    () => {
+      symbolsIn = true;
+      for (const term of unmeasured) measureAgain(term);
+      unmeasured.clear();
       return true;
-    })
-    .catch(() => false);
-  return symbolsLoaded;
+    },
+    () => {
+      document.fonts.delete(face);
+      symbols = undefined;
+      return false;
+    },
+  );
+  return symbols;
 }
 
 /** The alpha of the window role as an element has it, by the role's text

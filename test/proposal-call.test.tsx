@@ -85,7 +85,6 @@ const viewWith = (proposals: ProposalView[]): TerminalsView => ({
   tabs: [{ terminal: "tapi00" }],
   proposals,
   home: "/Users/sam",
-  symbols: "",
   shells: [],
 });
 const asking = { state: "asking", folder: "/Users/sam/api", start: 2, generation: 3 } as const;

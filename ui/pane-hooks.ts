@@ -25,7 +25,7 @@ import { linksIn } from "./pane-links.js";
 import { pasteClipboard, previews, readClipboard, refused } from "./pane-paste.js";
 import { type PaneScreen, paneScreen } from "./pane-screen.js";
 import { scrollsByTouch } from "./pane-touch.js";
-import { draw, loadSymbols, type useLook } from "./xterm.js";
+import { draw, type useLook } from "./xterm.js";
 
 /** The most one input call carries; a longer paste goes in pieces, in order. */
 const INPUT_PIECE = 128 * 1024;
@@ -62,15 +62,12 @@ export function useScreen(
   made: {
     settings: Look;
     look: ReturnType<typeof useLook>;
-    client: QuarkClient;
-    /** Terminal's symbols font on disk. */
-    symbols: string;
     cwd(): string;
     onMark(block: BlockInfo, mark: HTMLElement): void;
     onTyped(data: string): void;
   },
 ): PaneScreen | undefined {
-  const { settings, look, client, symbols } = made;
+  const { settings, look } = made;
   const [screen, setScreen] = useState<PaneScreen>();
   const cwd = useEffectEvent(made.cwd);
   const onMark = useEffectEvent(made.onMark);
@@ -108,25 +105,7 @@ export function useScreen(
       setScreen(undefined);
     };
   }, [host]);
-  useSymbols(screen, symbols, client);
   return screen;
-}
-
-/** The symbols font, once loaded, draws icons the text font lacks: glyphs
- * drawn before it came are drawn again. */
-function useSymbols(screen: PaneScreen | undefined, symbols: string, client: QuarkClient) {
-  useEffect(() => {
-    if (!symbols || !screen) return;
-    let current = true;
-    void loadSymbols(client.fileUrl(symbols)).then((loaded) => {
-      if (!loaded || !current) return;
-      screen.term.clearTextureAtlas();
-      screen.term.refresh(0, screen.term.rows - 1);
-    });
-    return () => {
-      current = false;
-    };
-  }, [symbols, client, screen]);
 }
 
 /** A pane whose computer is away takes nothing typed: xterm itself refuses

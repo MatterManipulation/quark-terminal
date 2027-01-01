@@ -4,7 +4,7 @@ Terminal takes these from other projects.
 
 ## Nerd Fonts Symbols
 
-`fonts/SymbolsNerdFontMono-Regular.ttf` is Symbols Nerd Font Mono from the Nerd Fonts release v3.5.1 (https://github.com/ryanoasis/nerd-fonts, `NerdFontsSymbolsOnly.tar.xz`), unchanged. Nerd Fonts' own work is under the MIT licence, `Copyright (c) 2014 Ryan L McIntyre`, in full in `fonts/SymbolsNerdFont-LICENSE.txt`; the release's README is `fonts/SymbolsNerdFont-README.md`.
+`fonts/SymbolsNerdFontMono-Regular.woff2` is `SymbolsNerdFontMono-Regular.ttf`, Symbols Nerd Font Mono, from the Nerd Fonts release v3.5.1 (https://github.com/ryanoasis/nerd-fonts, `NerdFontsSymbolsOnly.tar.xz`), changed only in format, to WOFF2, by fontTools 4.69.1 (`fonttools ttLib.woff2 compress SymbolsNerdFontMono-Regular.ttf`): its characters, glyphs, widths and names are the release's. Nerd Fonts' own work is under the MIT licence, `Copyright (c) 2014 Ryan L McIntyre`, in full in `fonts/SymbolsNerdFont-LICENSE.txt`; the release's README is `fonts/SymbolsNerdFont-README.md`.
 
 The font holds icon sets from these projects, each under its own licence, as the release's README and each upstream repository's licence file state them. Nerd Fonts' font patcher scaled and placed each glyph to fit the font (and fixed individual defective glyphs noted below).
 
@@ -82,7 +82,7 @@ Upstream's `README.md` notes: "All brand icons are trademarks of their respectiv
 
 ### MIT License (Nerd Fonts and MIT-licensed icon sets)
 
-The following copyright notices apply to Nerd Fonts and the MIT-licensed icon sets carried in `fonts/SymbolsNerdFontMono-Regular.ttf`:
+The following copyright notices apply to Nerd Fonts and the MIT-licensed icon sets carried in `fonts/SymbolsNerdFontMono-Regular.woff2`:
 
 ```
 Copyright (c) 2014 Ryan L McIntyre (Nerd Fonts; original glyphs)

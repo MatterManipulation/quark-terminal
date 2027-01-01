@@ -29,7 +29,6 @@ const rig = (person: PersonOptions = {}) =>
           home,
           login: shell,
           shells: [{ program: shell, login: true }],
-          symbols: "",
           launch: (_program, run) => ({ file: process.execPath, args: [], env: { MT_RUN: run } }),
         }),
         Layer.succeed(

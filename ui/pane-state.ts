@@ -32,8 +32,6 @@ export interface PaneProps {
   client: QuarkClient;
   focused: boolean;
   home: string;
-  /** Terminal's symbols font on disk. */
-  symbols: string;
   /** Each time it changes while this pane is in front, the find bar opens. */
   findRequest: number;
   onFocus(): void;
@@ -75,8 +73,6 @@ export function useDrawn(
   const screen = useScreen(host, {
     settings,
     look,
-    client: props.client,
-    symbols: props.symbols,
     cwd: () => row.cwd,
     onMark,
     // Keys meant for a screen the person can't see go nowhere.

@@ -1,4 +1,4 @@
-The SIL Open Font License 1.1 covers two icon sets in `SymbolsNerdFontMono-Regular.ttf`, as
+The SIL Open Font License 1.1 covers two icon sets in `SymbolsNerdFontMono-Regular.woff2`, as
 Nerd Fonts v3.5.1 lists them: Pomicons and Weather Icons. Their notices, as Nerd Fonts carries
 them beside each set's source (https://github.com/ryanoasis/nerd-fonts/tree/v3.5.1/src/glyphs):
 
