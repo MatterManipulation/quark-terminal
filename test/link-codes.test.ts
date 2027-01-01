@@ -10,6 +10,14 @@ import { makeTwin } from "../src/twin.js";
 import { draw } from "../ui/xterm.js";
 
 vi.stubGlobal("matchMedia", () => ({ addListener: () => {}, removeListener: () => {} }));
+// jsdom has no fonts: one a terminal loads never comes.
+vi.stubGlobal(
+  "FontFace",
+  class {
+    loaded = new Promise(() => undefined);
+  },
+);
+Object.assign(document, { fonts: { add: () => undefined } });
 
 const WEB = "https://example.com/a;b";
 const FILE = "file:///home/me/a.ts";

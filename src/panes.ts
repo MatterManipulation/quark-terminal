@@ -120,17 +120,6 @@ const fitting = <A>(parts: Parts, data: A | undefined) => {
   const tooLarge = data === undefined;
   return Effect.as(
     change(parts, (was) =>
-  });
-
-/** Its screen to keep, as `screen` is to send. */
-export const drawn = (parts: Parts) =>
-  Effect.suspend(() => fitting(parts, drawnWithin(parts.twin)));
-
-/** `data` of its screen, its row saying so while it is too large. */
-const fitting = <A>(parts: Parts, data: A | undefined) => {
-  const tooLarge = data === undefined;
-  return Effect.as(
-    change(parts, (was) =>
       was.screenTooLarge === tooLarge ? was : { ...was, screenTooLarge: tooLarge },
     ),
     data,

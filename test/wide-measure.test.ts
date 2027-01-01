@@ -15,6 +15,14 @@ window.matchMedia ??= (() => ({
   addListener() {},
   removeListener() {},
 })) as never;
+// jsdom has no fonts: one a terminal loads never comes.
+vi.stubGlobal(
+  "FontFace",
+  class {
+    loaded = new Promise(() => undefined);
+  },
+);
+Object.assign(document, { fonts: { add: () => undefined } });
 
 const LOOK = {
   theme: { background: "#000000", foreground: "#ffffff" },
