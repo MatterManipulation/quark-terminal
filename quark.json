@@ -1,7 +1,7 @@
 {
   "id": "terminal",
   "title": "Terminal",
-  "version": "0.6.1",
+  "version": "0.7.0",
   "kit": "2026.12.30.03",
   "description": "Terminals where agents suggest commands, and you run, edit or deny each one.",
   "window": {
