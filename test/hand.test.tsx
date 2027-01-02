@@ -583,8 +583,9 @@ test("the card's edit and its denial each have a way back, and only a field pres
 
 /** A terminal with one command in it, the tools of its mark open; `before`, what
  * it printed first, the prompt's own rows above the command's line among it. */
-async function marked(before = "", promptRows = 1) {
-  const opened = await open(viewOf({ terminals: [row("tapi00", "api")] }), { terminal: "tapi00" });
+async function marked(before = "", promptRows = 1, proposals: ProposalView[] = []) {
+  const view = viewOf({ terminals: [row("tapi00", "api")], proposals });
+  const opened = await open(view, { terminal: "tapi00" });
   const { port } = opened;
   // xterm.js draws a mark's cell only once it is laid out: the page has it at once.
   const cell = document.createElement("div");
@@ -692,26 +693,38 @@ test("a tap, a hold, a second finger and a scroll each close a command's tools",
   expect(tools()).toBeNull();
 });
 
+const ROW = 20;
+/** Lays a pane out, its rows `ROW` high, and its screen where a card moves it. */
+function laidOut(pane: HTMLElement | null, rows: number) {
+  let height = rows * ROW;
+  const drawn = document.createElement("div");
+  drawn.className = "xterm-screen";
+  const xterm = pane?.querySelector<HTMLElement>(".terminal-xterm");
+  xterm?.append(drawn);
+  Object.defineProperty(drawn, "clientHeight", { get: () => term.rows * ROW });
+  drawn.getBoundingClientRect = () =>
+    new DOMRect(0, Number.parseFloat(xterm?.style.translate.split(" ")[1] ?? "0"));
+  Object.defineProperty(pane, "clientHeight", { get: () => height });
+  vi.spyOn(HTMLElement.prototype, "offsetParent", "get").mockReturnValue(pane);
+  const fits = vi.spyOn(FitAddon.prototype, "proposeDimensions");
+  return {
+    height: () => height,
+    /** The pane changes size, and its terminal once the shell has taken it; or
+     * the terminal keeps its own, `fit`. */
+    paneIs: async (next: number, fit = next) => {
+      height = next * ROW;
+      fits.mockReturnValue({ cols: 20, rows: fit });
+      await resized();
+    },
+    taken: (next: number) => act(async () => term.resize(20, next)),
+  };
+}
+
 test.each([1, 2])(
   "a command's tools follow its line as the keyboard goes, and go once it is out of the pane (prompt of %i)",
   async (promptRows) => {
-    const ROW = 20;
-    let height = 4 * ROW;
     const { pane, tools } = await marked("a\r\nb\r\nc\r\nd\r\n", promptRows);
-    const drawn = document.createElement("div");
-    drawn.className = "xterm-screen";
-    Object.defineProperty(drawn, "clientHeight", { get: () => term.rows * ROW });
-    pane?.querySelector(".terminal-xterm")?.append(drawn);
-    Object.defineProperty(pane, "clientHeight", { get: () => height });
-    vi.spyOn(HTMLElement.prototype, "offsetParent", "get").mockReturnValue(pane);
-    const fits = vi.spyOn(FitAddon.prototype, "proposeDimensions");
-    /** The pane changes size, and its terminal once the shell has taken it. */
-    const paneIs = async (rows: number) => {
-      height = rows * ROW;
-      fits.mockReturnValue({ cols: 20, rows });
-      await resized();
-    };
-    const taken = (rows: number) => act(async () => term.resize(20, rows));
+    const { paneIs, taken } = laidOut(pane, 4);
     await press("ls");
 
     // The keyboard goes: two lines come back above the command, its line now the fifth.
@@ -732,6 +745,33 @@ test.each([1, 2])(
     expect(tools()).toBeNull();
   },
 );
+
+test("a command's tools stand at its line where a proposal's card has moved the screen up", async () => {
+  const { pane, tools } = await marked("a\r\nb\r\nc\r\nd\r\n", 1, [
+    {
+      id: "p1",
+      terminal: "tapi00",
+      agent: { name: "Claude" },
+      command: "git push",
+      why: "To review it",
+      state: { state: "waiting" },
+    },
+  ]);
+  const { height, paneIs, taken } = laidOut(pane, 4);
+  const card = pane?.querySelector(".terminal-proposal-at") ?? null;
+  Object.defineProperty(card, "offsetTop", { get: () => height() - 2 * ROW });
+  await press("ls");
+  await paneIs(5);
+  await taken(5);
+  // The last of the keyboard goes: the prompt is a row lower, so the card, two
+  // rows high, has the screen go up by those two and its gap of 8.
+  await paneIs(6);
+  await taken(6);
+  expect(tools()?.style.top).toBe(`${4 * ROW - (2 * ROW + 8) - 4}px`);
+  // A row more that the terminal doesn't take: the card alone moves the screen.
+  await paneIs(7, 6);
+  expect(tools()?.style.top).toBe(`${4 * ROW - (ROW + 8) - 4}px`);
+});
 
 test("closing a terminal on its own page returns to the list, not to the next terminal", async () => {
   const [api, docs] = [row("tapi00", "api"), row("tdocs0", "docs")];

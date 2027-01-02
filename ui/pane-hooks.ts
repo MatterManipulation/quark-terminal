@@ -312,7 +312,9 @@ export function useFit(
 /** Follows the command whose tools are open in the hand as its pane changes
  * size. The terminal takes the new size a moment later, which moves its lines:
  * only then is it known where the command is, or that it is out of the pane
- * (`moved` hears undefined). A terminal that keeps its size says so at once. */
+ * (`moved` hears undefined). A terminal that keeps its size says so at once.
+ * Measured as the pane is laid out again, after a proposal's card in it: that
+ * moves the screen (`useCardTop`). */
 export function useMarkFollowed(
   screen: PaneScreen | undefined,
   pane: RefObject<HTMLElement | null>,
@@ -322,33 +324,40 @@ export function useMarkFollowed(
   owner: boolean,
   moved: (to: { top: number; bottom: number } | undefined) => void,
 ): void {
-  const heard = useEffectEvent(moved);
   const sizes = useEffectEvent(() => owner);
+  const [sized, setSized] = useState(0);
+  const follow = useEffectEvent(() => {
+    const box = pane.current;
+    if (!screen || !box || block === undefined) return;
+    const { term, marks } = screen;
+    const rows = marks.rowsOf(block);
+    const drawn = box.querySelector(".xterm-screen");
+    if (!rows || !drawn) return moved(undefined);
+    const height = drawn.clientHeight / term.rows;
+    const from = drawn.getBoundingClientRect().top - box.getBoundingClientRect().top;
+    // The line itself, under however many rows its prompt has.
+    const line = rows.bottom - 1;
+    const isOut = line < 0 || line >= term.rows || from + line * height >= box.clientHeight;
+    moved(
+      isOut ? undefined : { top: from + rows.top * height, bottom: from + rows.bottom * height },
+    );
+  });
+  useLayoutEffect(() => {
+    if (sized > 0) follow();
+  }, [sized]);
   useEffect(() => {
     const box = pane.current;
     if (!screen || !box || block === undefined) return;
-    const { term, fit, marks } = screen;
-    const follow = () => {
-      const rows = marks.rowsOf(block);
-      const drawn = box.querySelector(".xterm-screen");
-      if (!rows || !drawn) return heard(undefined);
-      const height = drawn.clientHeight / term.rows;
-      const from = drawn.getBoundingClientRect().top - box.getBoundingClientRect().top;
-      // The line itself, under however many rows its prompt has.
-      const line = rows.bottom - 1;
-      const isOut = line < 0 || line >= term.rows || from + line * height >= box.clientHeight;
-      heard(
-        isOut ? undefined : { top: from + rows.top * height, bottom: from + rows.bottom * height },
-      );
-    };
+    const { term, fit } = screen;
+    const again = () => setSized((was) => was + 1);
     const resized = () => {
       const next = fit.proposeDimensions();
       if (sizes() && next && (next.cols !== term.cols || next.rows !== term.rows)) return;
-      follow();
+      again();
     };
     const observer = new ResizeObserver(resized);
     observer.observe(box);
-    const taken = term.onResize(follow);
+    const taken = term.onResize(again);
     return () => {
       observer.disconnect();
       taken.dispose();
