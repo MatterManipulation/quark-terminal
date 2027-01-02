@@ -309,6 +309,53 @@ export function useFit(
   return { fit, claim };
 }
 
+/** Follows the command whose tools are open in the hand as its pane changes
+ * size. The terminal takes the new size a moment later, which moves its lines:
+ * only then is it known where the command is, or that it is out of the pane
+ * (`moved` hears undefined). A terminal that keeps its size says so at once. */
+export function useMarkFollowed(
+  screen: PaneScreen | undefined,
+  pane: RefObject<HTMLElement | null>,
+  /** The command; none while no tools are open, or at the desk, where they go. */
+  block: number | undefined,
+  /** Whether this pane sizes the terminal. */
+  owner: boolean,
+  moved: (to: { top: number; bottom: number } | undefined) => void,
+): void {
+  const heard = useEffectEvent(moved);
+  const sizes = useEffectEvent(() => owner);
+  useEffect(() => {
+    const box = pane.current;
+    if (!screen || !box || block === undefined) return;
+    const { term, fit, marks } = screen;
+    const follow = () => {
+      const rows = marks.rowsOf(block);
+      const drawn = box.querySelector(".xterm-screen");
+      if (!rows || !drawn) return heard(undefined);
+      const height = drawn.clientHeight / term.rows;
+      const from = drawn.getBoundingClientRect().top - box.getBoundingClientRect().top;
+      // The line itself, under however many rows its prompt has.
+      const line = rows.bottom - 1;
+      const isOut = line < 0 || line >= term.rows || from + line * height >= box.clientHeight;
+      heard(
+        isOut ? undefined : { top: from + rows.top * height, bottom: from + rows.bottom * height },
+      );
+    };
+    const resized = () => {
+      const next = fit.proposeDimensions();
+      if (sizes() && next && (next.cols !== term.cols || next.rows !== term.rows)) return;
+      follow();
+    };
+    const observer = new ResizeObserver(resized);
+    observer.observe(box);
+    const taken = term.onResize(follow);
+    return () => {
+      observer.disconnect();
+      taken.dispose();
+    };
+  }, [screen, pane, block]);
+}
+
 /** Where a proposal's card sits (`cardTop`): in line with the prompt, under
  * it when there is room, else over the lines above it, and below `over`
  * while it is open. In the hand it stands at the pane's foot (the style

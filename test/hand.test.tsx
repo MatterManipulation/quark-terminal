@@ -66,13 +66,25 @@ vi.stubGlobal(
     }
   },
 );
+// Nor does a box change its size there, until a test says so.
+const sized = new Set<() => void>();
 vi.stubGlobal(
   "ResizeObserver",
   class {
-    observe() {}
-    disconnect() {}
+    private readonly told = () => this.tell([], this as never);
+    constructor(private readonly tell: ResizeObserverCallback) {}
+    observe() {
+      sized.add(this.told);
+    }
+    disconnect() {
+      sized.delete(this.told);
+    }
   },
 );
+const resized = () =>
+  act(async () => {
+    for (const tell of [...sized]) tell();
+  });
 
 const device = navigator;
 
@@ -569,8 +581,9 @@ test("the card's edit and its denial each have a way back, and only a field pres
   }
 });
 
-/** A terminal with one command in it, the tools of its mark open. */
-async function marked() {
+/** A terminal with one command in it, the tools of its mark open; `before`, what
+ * it printed first, the prompt's own rows above the command's line among it. */
+async function marked(before = "", promptRows = 1) {
   const opened = await open(viewOf({ terminals: [row("tapi00", "api")] }), { terminal: "tapi00" });
   const { port } = opened;
   // xterm.js draws a mark's cell only once it is laid out: the page has it at once.
@@ -586,14 +599,17 @@ async function marked() {
     seq: 1,
     cols: 20,
     rows: 4,
-    data: "$ ls\r\n",
-    marks: [{ block: 1, at: "prompt" as const, offset: -1, x: 0 }],
+    data: `${before}$ ls\r\n`,
+    marks: [
+      { block: 1, at: "prompt" as const, offset: -promptRows, x: 0 },
+      { block: 1, at: "command" as const, offset: 0, x: 0 },
+    ],
     blocks: [{ id: 1, cwd: "/", command: "ls", exit: 0 }],
   }));
   await act(async () => port.set(terminalsService.feed, { seq: 1, owner: null }, { id: "tapi00" }));
   await act(async () => vi.waitFor(() => expect(button("ls")).toBeDefined()));
   await press("ls");
-  const tools = () => document.querySelector('[role="dialog"][aria-label="Command"]');
+  const tools = () => document.querySelector<HTMLElement>('[role="dialog"][aria-label="Command"]');
   expect(tools()).not.toBeNull();
   /** A finger on the output, `x` from its left edge. */
   const finger = (type: string, x: number, more: PointerEventInit = {}) =>
@@ -675,6 +691,47 @@ test("a tap, a hold, a second finger and a scroll each close a command's tools",
   await act(async () => void pane?.firstElementChild?.dispatchEvent(new Event(SCROLLED)));
   expect(tools()).toBeNull();
 });
+
+test.each([1, 2])(
+  "a command's tools follow its line as the keyboard goes, and go once it is out of the pane (prompt of %i)",
+  async (promptRows) => {
+    const ROW = 20;
+    let height = 4 * ROW;
+    const { pane, tools } = await marked("a\r\nb\r\nc\r\nd\r\n", promptRows);
+    const drawn = document.createElement("div");
+    drawn.className = "xterm-screen";
+    Object.defineProperty(drawn, "clientHeight", { get: () => term.rows * ROW });
+    pane?.querySelector(".terminal-xterm")?.append(drawn);
+    Object.defineProperty(pane, "clientHeight", { get: () => height });
+    vi.spyOn(HTMLElement.prototype, "offsetParent", "get").mockReturnValue(pane);
+    const fits = vi.spyOn(FitAddon.prototype, "proposeDimensions");
+    /** The pane changes size, and its terminal once the shell has taken it. */
+    const paneIs = async (rows: number) => {
+      height = rows * ROW;
+      fits.mockReturnValue({ cols: 20, rows });
+      await resized();
+    };
+    const taken = (rows: number) => act(async () => term.resize(20, rows));
+    await press("ls");
+
+    // The keyboard goes: two lines come back above the command, its line now the fifth.
+    await paneIs(6);
+    expect(tools()).not.toBeNull();
+    await taken(6);
+    expect(tools()?.style.top).toBe(`${(5 - promptRows) * ROW - 4}px`);
+
+    // Less room: its line is under the pane's edge until the terminal has the size too.
+    await paneIs(2);
+    expect(tools()).not.toBeNull();
+    await taken(2);
+    expect(tools()?.style.top).toBe(`${ROW + 4}px`);
+
+    // No row left for it.
+    await paneIs(1);
+    await taken(1);
+    expect(tools()).toBeNull();
+  },
+);
 
 test("closing a terminal on its own page returns to the list, not to the next terminal", async () => {
   const [api, docs] = [row("tapi00", "api"), row("tdocs0", "docs")];

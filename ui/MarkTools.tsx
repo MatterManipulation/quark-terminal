@@ -3,7 +3,8 @@
 // shows while the pointer is on a mark or on it, and stays while focus is in
 // it. It sits above the command's line, or below it at the screen's top, so
 // it never covers what it is about, and goes on Escape, a phone's Back, a press
-// elsewhere, a scroll, or its pane changing size.
+// elsewhere, a scroll, or its pane changing size; in the hand it stays then,
+// with its command, as a phone's keyboard comes and goes.
 
 import { useCall } from "@matter/sdk/window";
 import { Button, CopyButton, Tooltip, useEscapeToClose, useInHand } from "@matter/ui";
@@ -47,8 +48,8 @@ export function MarkTools({
   const rerun = useCall(terminalsService.rerun);
   const ref = useRef<HTMLDivElement>(null);
   const problem = output.problem ?? rerun.problem;
-  const place = usePlace(ref, at, clear, onClose);
   const inHand = useInHand();
+  const place = usePlace(ref, at, clear, inHand, onClose);
   useLeaving(ref, inHand, onClose);
   useDismiss(ref, inHand, onClose);
   // Back closes them before it leaves the terminal.
@@ -162,11 +163,14 @@ export function toolsPlace(at: {
 }
 
 /** Where the tools go, measured once they are drawn and again when they
- * change size; their pane changing size moves the command, so they go. */
+ * change size; their pane changing size moves the command, so they go. In the
+ * hand they are placed anew: the tap that opened them may have sent the
+ * keyboard away, and `at` follows the command (`useMarkFollowed`). */
 function usePlace(
   tools: RefObject<HTMLElement | null>,
   at: CommandAt,
   clear: number,
+  inHand: boolean,
   onClose: () => void,
 ) {
   const close = useEffectEvent(onClose);
@@ -177,7 +181,8 @@ function usePlace(
     if (!box || !(pane instanceof HTMLElement)) return;
     const size = { width: pane.clientWidth, height: pane.clientHeight };
     const fit = () => {
-      if (pane.clientWidth !== size.width || pane.clientHeight !== size.height) {
+      const room = { width: pane.clientWidth, height: pane.clientHeight };
+      if (!inHand && (room.width !== size.width || room.height !== size.height)) {
         close();
         return;
       }
@@ -185,7 +190,7 @@ function usePlace(
         command: at,
         width: box.offsetWidth,
         height: box.offsetHeight,
-        room: size,
+        room,
         clear,
       });
       setPlace((was) => (was?.left === next.left && was.top === next.top ? was : next));
@@ -195,7 +200,7 @@ function usePlace(
     observer.observe(pane);
     observer.observe(box);
     return () => observer.disconnect();
-  }, [tools, at, clear]);
+  }, [tools, at, clear, inHand]);
   return place;
 }
 

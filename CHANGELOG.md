@@ -10,6 +10,7 @@
 - A finger drawn up or down scrolls less, vim and any other full-screen program, as a wheel does.
 - On a phone what you type shows letter by letter: the keyboard's words went to the shell only once each was done, so ctrl with a letter, and vim, missed them. Words the keyboard completes and emoji come whole, and several lines it puts in at once are asked about like a paste.
 - A copy the browser refuses says so and keeps the selection.
+- On an iPhone, a tap on a command's mark with the keyboard up opens its tools and they stay: they closed again as the keyboard went.
 - On a phone, Find has **Match case** and **Regular expression** in its **…** menu.
 - On a phone an agent's command stands over the bar with **Run**, **Edit** and **Deny…**, and the prompt stays in sight above it.
 - A terminal running PowerShell 7.3 or later takes your commands: it printed a new prompt over and over and took none. Each command you type is a block with its output and status, as in the other shells.

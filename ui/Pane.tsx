@@ -10,6 +10,7 @@ import type { Shown } from "./catch-up.js";
 import { FindBar } from "./FindBar.js";
 import { HandKeys } from "./HandKeys.js";
 import { HoldTools } from "./HoldTools.js";
+import { useMarkFollowed } from "./pane-hooks.js";
 import { Floating, LinkTip, type Marked, ProposalAt } from "./pane-layers.js";
 import {
   type Drawn,
@@ -53,6 +54,10 @@ export function Pane(props: PaneProps) {
   });
   const tools = useTools(props, drawn, host);
   const inHand = useInHand();
+  const followed = inHand ? marked?.block.id : undefined;
+  useMarkFollowed(drawn.screen, pane, followed, drawn.fed.owner, (to) =>
+    setMarked((was) => was && to && { ...was, at: { ...was.at, ...to } }),
+  );
   // Find opening takes the pane's top: a command's tools go.
   useEffect(() => {
     if (tools.finding) setMarked(undefined);
