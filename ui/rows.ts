@@ -1,6 +1,12 @@
 // How the sidebar orders and words terminals. Pure, for the window and its tests.
 
-import { agentLabel, type ProposalView, shortPath, type TerminalRow } from "../src/model.js";
+import {
+  agentLabel,
+  oneLine,
+  type ProposalView,
+  shortPath,
+  type TerminalRow,
+} from "../src/model.js";
 
 /** Whether a terminal's shell is gone. */
 export const isEnded = (row: TerminalRow) =>
@@ -33,6 +39,16 @@ export function subtitle(row: TerminalRow, home: string): string {
   }
 }
 
+/** A terminal's line under its name in the hand: what waits there for the
+ * person, else its folder and what runs in it. */
+export function lineOf(row: TerminalRow, waiting: readonly ProposalView[], home: string): string {
+  const first = waiting.find(({ state }) => state.state !== "running");
+  if (first) return `${agentLabel(first.agent)} wants to run ${oneLine(first.command)}`;
+  if (row.status.state === "failed") return row.status.problem.message;
+  const folder = shortPath(row.cwd, home);
+  return row.status.state === "running" ? `${folder} · ${oneLine(row.status.command)}` : folder;
+}
+
 /** The program a command line runs, as its tab and row name it: the last
  * command of a `&&`, `||` or `;` chain, a pipe's first, its first word after
  * any `NAME=value` settings, without its folder. A label read from free text:
@@ -60,11 +76,11 @@ export function markOf(
   return undefined;
 }
 
-/** What the × asks before ending a terminal: the program it would stop, or
- * nothing when only its shell waits at the prompt. */
+/** What the × asks before ending a terminal: the program it would stop, as it
+ * was typed, or nothing when only its shell waits at the prompt. */
 export function closingAsks(row: TerminalRow): string | undefined {
   if (row.status.state === "running") return row.status.command;
-  if (row.status.state === "open") return "its shell";
+  if (row.status.state === "open") return "Its shell";
   return undefined;
 }
 

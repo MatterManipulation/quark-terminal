@@ -5,7 +5,13 @@
 // output opens only where the person is at it; a file dropped from another
 // device is never typed into the shell.
 
-import { type TestWindowPort, testClient, testPeers, testWindowPort } from "@matter/testing";
+import {
+  type TestWindowPort,
+  testClient,
+  testFrame,
+  testPeers,
+  testWindowPort,
+} from "@matter/testing";
 import { FitAddon } from "@xterm/addon-fit";
 import { SearchAddon } from "@xterm/addon-search";
 import { Terminal } from "@xterm/xterm";
@@ -37,6 +43,14 @@ globalThis.IntersectionObserver ??= class {
   disconnect() {}
 } as never;
 HTMLElement.prototype.scrollIntoView ??= () => {};
+// Nor does it load fonts: the symbols font never comes.
+vi.stubGlobal(
+  "FontFace",
+  class {
+    loaded = new Promise(() => {});
+  },
+);
+Object.assign(document, { fonts: { add: () => undefined } });
 
 /** A window of Terminal on `studio`, which the person is at or not, with
  * `laptop` running Terminal at the same source. */
@@ -294,6 +308,7 @@ function sidebarOn(
   computers: Parameters<typeof testPeers>[0],
   rows: readonly TerminalRow[],
   inFront: readonly string[] = [],
+  hand = false,
 ) {
   const peers = testPeers(computers, { views });
   const did: string[] = [];
@@ -309,11 +324,11 @@ function sidebarOn(
       onRestart={(id) => did.push(`restart ${id}`)}
       onClearEnded={() => did.push("clear ended")}
       onRename={(id, name) => did.push(`rename ${id} ${name}`)}
-      onCreate={() => did.push("new")}
+      onCreate={() => void did.push("new")}
     />,
     { at: { view: "terminals", params: {} } },
   );
-  draw(win.element);
+  draw(hand ? testFrame({ hand: true }).wrap(win.element) : win.element);
   return { ...peers, navigationRequests: win.navigationRequests, did };
 }
 const headings = () => [...document.querySelectorAll("h2")].map((each) => each.textContent);
@@ -487,4 +502,55 @@ test("a computer with no terminals says so only while it is reached", async () =
   act(() => void away("laptop"));
   await settled();
   expect(document.body.textContent).not.toContain("No terminals.");
+});
+
+test("on a phone a computer with no terminals keeps its heading and its New terminal", async () => {
+  const studio = computerOf();
+  studio.set(terminalsService.view, viewOf([row("tapi00", "api")]));
+  const laptop = computerOf();
+  laptop.set(terminalsService.view, viewOf([]));
+  const { navigationRequests } = sidebarOn(
+    [
+      { name: "studio", port: studio },
+      { name: "laptop", port: laptop },
+    ],
+    [row("tapi00", "api")],
+    [],
+    true,
+  );
+  await settled();
+  expect(headings()).toEqual(["studio", "laptop"]);
+  expect(document.body.textContent).toContain("No terminals.");
+  await press("New terminal on laptop");
+  expect(navigationRequests).toEqual([
+    { view: "terminals", params: { new: true }, on: "laptop", how: "navigate" },
+  ]);
+});
+
+test("on a phone another computer's small screens are read there, and stay once it is away", async () => {
+  const rows = [row("tapi00", "api")];
+  const studio = computerOf();
+  studio.set(terminalsService.view, viewOf(rows));
+  const laptop = computerOf();
+  laptop.set(terminalsService.view, viewOf([row("tapi00", "notes")]));
+  // The same ID on each: another terminal.
+  studio.set(terminalsService.glimpse, { rows: [[{ text: "on studio" }]] }, { id: "tapi00" });
+  laptop.set(terminalsService.glimpse, { rows: [[{ text: "on laptop" }]] }, { id: "tapi00" });
+  const { away } = sidebarOn(
+    [
+      { name: "studio", port: studio },
+      { name: "laptop", port: laptop },
+    ],
+    rows,
+    [],
+    true,
+  );
+  await settled();
+  const screens = () =>
+    [...document.querySelectorAll(".terminal-row-screen")].map((each) => each.textContent);
+  expect(screens()).toEqual(["on studio", "on laptop"]);
+  act(() => void away("laptop"));
+  await settled();
+  expect(screens()).toEqual(["on studio", "on laptop"]);
+  expect(document.querySelector(".terminal-rows[data-away]")?.textContent).toContain("on laptop");
 });

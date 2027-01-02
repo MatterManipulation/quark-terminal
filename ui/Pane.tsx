@@ -2,14 +2,24 @@
 // in view, the person's keys, its size, its commands' marks, links, paste and
 // drop, its menu, find bar and the proposal waiting at its prompt.
 
-import { Button, ProblemNotice } from "@matter/ui";
+import { Button, ProblemNotice, useInHand, WindowActions, WindowDock } from "@matter/ui";
 import { type RefObject, useEffect, useRef, useState } from "react";
 import type { TerminalRow } from "../src/model.js";
 import { clearUnder } from "./card-top.js";
 import type { Shown } from "./catch-up.js";
 import { FindBar } from "./FindBar.js";
+import { HandKeys } from "./HandKeys.js";
+import { HoldTools } from "./HoldTools.js";
+import { useMarkFollowed } from "./pane-hooks.js";
 import { Floating, LinkTip, type Marked, ProposalAt } from "./pane-layers.js";
-import { type Drawn, type PaneProps, type Tools, useDrawn, useTools } from "./pane-state.js";
+import {
+  type Drawn,
+  ofClipboard,
+  type PaneProps,
+  type Tools,
+  useDrawn,
+  useTools,
+} from "./pane-state.js";
 import { isEnded } from "./rows.js";
 
 const TOO_LARGE_TO_SHOW: Shown = {
@@ -43,10 +53,16 @@ export function Pane(props: PaneProps) {
     });
   });
   const tools = useTools(props, drawn, host);
+  const inHand = useInHand();
+  const followed = inHand ? marked?.block.id : undefined;
+  useMarkFollowed(drawn.screen, pane, followed, drawn.fed.owner, (to) =>
+    setMarked((was) => was && to && { ...was, at: { ...was.at, ...to } }),
+  );
   // Find opening takes the pane's top: a command's tools go.
   useEffect(() => {
     if (tools.finding) setMarked(undefined);
   }, [tools.finding]);
+  const problem = problemOf(drawn, row, tools.namingProblem);
   const ended = isEnded(row);
   // Start again from here: the focus goes to the terminal once its shell
   // runs, where the button that had it was.
@@ -54,8 +70,12 @@ export function Pane(props: PaneProps) {
   useEffect(() => {
     if (ended || !restarting.current) return;
     restarting.current = false;
-    drawn.screen?.term.focus();
-  }, [ended, drawn.screen]);
+    if (!inHand) drawn.screen?.term.focus();
+  }, [ended, drawn.screen, inHand]);
+  const restart = () => {
+    restarting.current = true;
+    props.onRestart();
+  };
   return (
     <section
       ref={pane}
@@ -63,14 +83,18 @@ export function Pane(props: PaneProps) {
       aria-label={`Terminal ${row.name}`}
       onPointerDownCapture={() => {
         if (!focused) props.onFocus();
+        // The desk may have taken its size meanwhile, as a proposal opens it
+        // there: a finger on it takes it back.
+        if (inHand && !drawn.fed.owner) drawn.claim();
       }}
-      {...tools.menu.target}
+      // In the hand a hold selects, and the menu is the head's.
+      {...(!inHand && tools.menu.target)}
       {...tools.drop.handlers}
     >
       <Screen props={props} drawn={drawn} tools={tools} host={host} pane={pane} findBar={findBar} />
-      {problemOf(drawn, row, tools.namingProblem) && (
-        <div className="terminal-pane-problem">
-          <ProblemNotice problem={problemOf(drawn, row, tools.namingProblem)} />
+      {problem && (
+        <div className={`terminal-pane-problem${ofClipboard(problem) ? " over" : ""}`}>
+          <ProblemNotice problem={problem} />
           {drawn.readAgain && (
             <Button size="xs" onClick={drawn.readAgain}>
               Read again
@@ -78,12 +102,20 @@ export function Pane(props: PaneProps) {
           )}
         </div>
       )}
-      {ended && (
-        <Ended
-          row={row}
-          onRestart={() => {
-            restarting.current = true;
-            props.onRestart();
+      {ended && <Ended row={row} onRestart={inHand && props.window ? undefined : restart} />}
+      {inHand && props.window && (
+        <InHand row={row} drawn={drawn} tools={tools} onRestart={restart} />
+      )}
+      {drawn.held && drawn.screen && (
+        <HoldTools
+          at={drawn.held}
+          pane={pane}
+          screen={drawn.screen}
+          onCopy={tools.copy}
+          onPaste={tools.onPaste}
+          onClose={() => {
+            drawn.setHeld(undefined);
+            tools.clipboardSaid();
           }}
         />
       )}
@@ -96,6 +128,30 @@ export function Pane(props: PaneProps) {
         onUnmark={() => setMarked(undefined)}
       />
     </section>
+  );
+}
+
+/** What Terminal's window has of a terminal in the hand: Find and the rest in
+ * the page's head, and in its bar the keys, or the way to start it again.
+ * While Find is open both are its own. */
+function InHand(props: { row: TerminalRow; drawn: Drawn; tools: Tools; onRestart(): void }) {
+  const { drawn, tools } = props;
+  if (tools.finding) return null;
+  return (
+    <>
+      <WindowActions
+        actions={[{ label: "Find", icon: "search", onSelect: () => tools.setFinding(true) }]}
+        more={tools.handGroups}
+      />
+      {isEnded(props.row) ? (
+        <WindowDock
+          label="Terminal"
+          lead={{ label: againOf(props.row), icon: "restart", onSelect: props.onRestart }}
+        />
+      ) : (
+        <HandKeys screen={drawn.screen} ctrl={drawn.ctrl} />
+      )}
+    </>
   );
 }
 
@@ -118,6 +174,7 @@ function Screen(at: {
 }) {
   const { props, drawn, tools, host, findBar } = at;
   const { screen, look } = drawn;
+  const inHand = useInHand();
   const finding = tools.finding && screen !== undefined;
   return (
     <div className="terminal-screen" style={{ background: look.ground }}>
@@ -162,7 +219,7 @@ function Screen(at: {
             drawn.claim();
           }}
         >
-          Fit to this window
+          {inHand ? "Fit to this screen" : "Fit to this window"}
         </button>
       )}
       {finding && screen && (
@@ -189,9 +246,11 @@ function Screen(at: {
   );
 }
 
+const againOf = (row: TerminalRow) => (row.status.state === "failed" ? "Try again" : "Start again");
+
 /** An ended terminal says how it ended, or why it couldn't start, with the
- * way to start it again. */
-function Ended({ row, onRestart }: { row: TerminalRow; onRestart(): void }) {
+ * way to start it again, but where the bar has it. */
+function Ended({ row, onRestart }: { row: TerminalRow; onRestart: (() => void) | undefined }) {
   const { status } = row;
   return (
     <div className="terminal-ended">
@@ -200,9 +259,11 @@ function Ended({ row, onRestart }: { row: TerminalRow; onRestart(): void }) {
       ) : (
         <span>{status.state === "ended" ? status.how : ""}</span>
       )}
-      <Button size="sm" variant="primary" onClick={onRestart}>
-        {status.state === "failed" ? "Try again" : "Start again"}
-      </Button>
+      {onRestart && (
+        <Button size="sm" variant="primary" onClick={onRestart}>
+          {againOf(row)}
+        </Button>
+      )}
     </div>
   );
 }

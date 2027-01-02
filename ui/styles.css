@@ -289,6 +289,18 @@
   min-height: 0;
   overflow: hidden;
 }
+/* Cut, and never scrolled: a key typed before the pane has its size over the
+ * keyboard would have the browser scroll it to the cursor's old row, clear out
+ * of sight, where a pane stops drawing. */
+[data-hand] :scope .terminal-screen {
+  overflow: clip;
+}
+/* The keyboard's hidden field, at the cursor, is under no finger: Android's long
+ * press takes the nearest field, and would bring the keyboard, which lets go of
+ * the word held, and lay its caret's handle over the tools. */
+[data-hand] :scope .xterm-helper-textarea {
+  pointer-events: none;
+}
 /* In a split, the pane the keys go to is the one drawn fully. */
 .terminal-split .terminal-pane:not(.focused) .terminal-screen {
   opacity: 0.82;
@@ -337,6 +349,15 @@
   align-items: baseline;
   gap: 8px;
   margin: 6px 12px;
+}
+.terminal-pane-problem.over {
+  position: absolute;
+  z-index: 20;
+  inset: auto 0 0;
+  padding: 8px 12px;
+  border: 1px solid var(--matter-border-subtle);
+  border-radius: var(--matter-radius);
+  background: var(--matter-raised);
 }
 .terminal-link-tip {
   position: absolute;
@@ -839,7 +860,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 13px;
+  font-size: var(--matter-size-body);
   color: var(--matter-text-strong);
 }
 .terminal-row.ended .terminal-row-glyph,
@@ -966,4 +987,320 @@
 /* Why the agent couldn't name a terminal, under its row. */
 .terminal-row-problem {
   margin: 2px 8px 6px;
+}
+
+/* ━━ In the hand ━━
+   The list is a page of rows, a terminal the page over it, edge to edge. Its
+   keys, and what a hold offers, are a finger's size. */
+[data-hand] :scope .terminal-sidebar {
+  height: auto;
+  padding: 0;
+  --matter-computer-inset: var(--matter-gutter);
+}
+[data-hand] :scope .terminal-rows-scroll {
+  overflow: visible;
+}
+[data-hand] :scope .terminal-none {
+  padding: 12px var(--matter-gutter);
+  text-align: start;
+}
+[data-hand]
+  :scope
+  :is(.terminal-row, .terminal-row:hover, .terminal-row.current, .terminal-row.shown) {
+  border-radius: 0;
+  background: none;
+}
+[data-hand] :scope .terminal-row:active {
+  background: color-mix(in srgb, var(--matter-text) 6%, transparent);
+}
+[data-hand] :scope .terminal-row {
+  min-height: var(--matter-row-tall);
+}
+[data-hand] :scope .terminal-row > input {
+  margin-inline: var(--matter-gutter);
+}
+[data-hand] :scope :is(.terminal-row-open, .terminal-row.ended .terminal-row-open) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-content: center;
+  gap: 2px 12px;
+  height: auto;
+  min-height: var(--matter-row-tall);
+  padding: 8px var(--matter-gutter);
+  font-weight: 500;
+}
+.terminal-row-line {
+  grid-row: 2;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--matter-text-secondary);
+  font-size: var(--matter-size-small);
+  font-weight: 400;
+}
+.terminal-row-line[data-mark="proposal"] {
+  color: var(--matter-warn);
+}
+/* The terminal's screen in small: three rows high whatever is on it, each cut
+   at its edge. Its colours and typeface are the terminal's, from its look. */
+.terminal-row-screen {
+  grid-row: 3;
+  grid-column: 1 / -1;
+  display: block;
+  box-sizing: border-box;
+  height: 64px;
+  margin-top: 6px;
+  padding: 8px 0 8px 12px;
+  overflow: hidden;
+  border-radius: 12px;
+  font-size: 11.5px;
+  font-weight: 400;
+  line-height: 16px;
+}
+.terminal-row-screen-line {
+  display: flex;
+  height: 16px;
+  white-space: pre;
+}
+[data-hand] :scope .terminal-ended-head {
+  padding: 4px 6px 0 var(--matter-gutter);
+}
+[data-hand] :scope .terminal-ended-toggle {
+  min-height: var(--matter-target);
+  margin-inline-start: -14px;
+  font-size: var(--matter-size-caption);
+}
+
+[data-hand] :scope .terminal-xterm {
+  inset: 0 0 0 var(--matter-gutter);
+  /* A drag, a hold and a pinch are the pane's own. */
+  touch-action: none;
+}
+/* A command's mark, as thin as it was, with the page's edge to press. */
+[data-hand] :scope .terminal-mark {
+  left: -16px;
+  width: 24px;
+}
+[data-hand] :scope .terminal-mark::before {
+  left: 5px;
+}
+[data-hand] :scope .terminal-ended {
+  padding: 8px var(--matter-gutter);
+  border: 0;
+  font-size: var(--matter-size-small);
+}
+[data-hand] :scope .terminal-elsewhere {
+  min-height: var(--matter-target);
+  font-size: var(--matter-size-small);
+}
+
+.terminal-keys {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  /* Out to the pill's own ends: eight keys of 34 px at 360. */
+  margin-inline: -4px;
+}
+.terminal-key {
+  position: relative;
+  display: grid;
+  flex: 1;
+  place-items: center;
+  min-width: 0;
+  max-width: 48px;
+  height: calc(var(--matter-bar) - 2px);
+  padding: 0;
+  border: 0;
+  border-radius: var(--matter-radius-pill);
+  background: none;
+  color: var(--matter-text);
+  font: inherit;
+  font-size: var(--matter-size-small);
+  font-weight: 500;
+  isolation: isolate;
+}
+.terminal-key svg {
+  width: 20px;
+  height: 20px;
+}
+.terminal-key:last-child {
+  margin-inline-start: auto;
+}
+/* A press shows as a round of its own, within the pill's ends. */
+.terminal-key::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+}
+.terminal-key:active::before {
+  background: color-mix(in srgb, var(--matter-text) 10%, transparent);
+}
+.terminal-key[aria-pressed="true"] {
+  color: var(--matter-text-strong);
+}
+.terminal-key[aria-pressed="true"]::before {
+  background: color-mix(in srgb, var(--matter-accent) 22%, transparent);
+}
+.terminal-key:focus-visible {
+  outline: 2px solid var(--matter-accent);
+  outline-offset: -2px;
+}
+
+.terminal-hold {
+  position: absolute;
+  z-index: 30;
+  display: flex;
+  width: max-content;
+  padding: 2px;
+  border: 1px solid var(--matter-border-subtle);
+  border-radius: var(--matter-radius-pill);
+  background: var(--matter-raised);
+  box-shadow: 0 8px 28px color-mix(in srgb, var(--matter-shadow-color) 28%, transparent);
+}
+.terminal-hold > button {
+  min-height: var(--matter-target);
+  border-color: transparent;
+  background: none;
+}
+
+/* Find is the bar's field. */
+[data-hand] :scope .terminal-find {
+  position: static;
+  flex: 1;
+  flex-wrap: nowrap;
+  min-width: 0;
+  max-width: none;
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+  animation: none;
+}
+[data-hand] :scope .terminal-find input {
+  flex: 1;
+  width: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+}
+[data-hand] :scope .terminal-find-count {
+  min-width: 0;
+  font-size: var(--matter-size-caption);
+}
+
+/* A proposal stands over the bar: who asks, the command, why, and the answers,
+   Run the widest and first under the thumb. */
+[data-hand] :scope .terminal-proposal-at {
+  right: 12px;
+  bottom: 8px;
+  display: flex;
+  max-height: calc(100% - 8px);
+}
+[data-hand] :scope .terminal-proposal {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  padding: 14px 16px 16px;
+  border-color: var(--matter-glass-edge);
+  border-radius: 20px;
+  background: var(--matter-raised);
+}
+[data-hand] :scope .terminal-proposal > * {
+  flex: none;
+  margin: 0;
+}
+/* A long command scrolls, so the answers are always in sight. */
+[data-hand] :scope .terminal-proposal > section {
+  flex: 0 1 auto;
+  min-height: 1lh;
+  overflow-y: auto;
+}
+[data-hand] :scope .terminal-proposal-who {
+  font-size: var(--matter-size-small);
+}
+[data-hand] :scope .terminal-proposal-who .terminal-icon {
+  display: none;
+}
+[data-hand] :scope .terminal-proposal-who strong {
+  color: inherit;
+  font-weight: inherit;
+}
+[data-hand] :scope .terminal-proposal .terminal-command {
+  padding: 0;
+  background: none;
+  font-size: var(--matter-size-code);
+}
+[data-hand] :scope .terminal-proposal-why {
+  order: 1;
+  color: var(--matter-text-secondary);
+  font-size: var(--matter-size-small);
+}
+[data-hand]
+  :scope
+  :is(.terminal-proposal-problem, .terminal-proposal-warn, .terminal-proposal-state) {
+  font-size: var(--matter-size-caption);
+}
+[data-hand] :scope .terminal-proposal-foot {
+  order: 2;
+  flex-direction: column;
+  flex-wrap: nowrap;
+  align-items: stretch;
+}
+[data-hand] :scope .terminal-proposal-state {
+  flex: none;
+}
+[data-hand] :scope .terminal-proposal-more {
+  order: 3;
+  font-size: var(--matter-size-caption);
+}
+[data-hand] :scope .terminal-proposal-actions {
+  flex-direction: row-reverse;
+  flex-wrap: nowrap;
+  gap: 8px;
+}
+[data-hand]
+  :scope
+  .terminal-proposal
+  :is(.terminal-proposal-actions, .terminal-proposal-deny)
+  > button {
+  min-height: var(--matter-target);
+  padding-inline: 18px;
+  border-radius: var(--matter-radius-pill);
+  font-size: var(--matter-size-body);
+}
+[data-hand] :scope .terminal-proposal-actions > [data-variant="primary"] {
+  flex: 1;
+}
+[data-hand] :scope .terminal-proposal-deny {
+  gap: 8px;
+}
+[data-hand] :scope .terminal-proposal-deny input {
+  flex: 1 1 100%;
+  max-width: none;
+}
+[data-hand] :scope .terminal-proposal-deny > button[type="submit"] {
+  flex: 1;
+}
+[data-hand] :scope .terminal-proposal-edit {
+  resize: none;
+}
+/* A phone on its side: where it runs goes beside the answers, which stay. */
+@media (max-height: 420px) {
+  [data-hand] :scope .terminal-proposal {
+    gap: 6px;
+    padding: 10px 14px;
+  }
+  [data-hand] :scope .terminal-proposal-foot {
+    flex-direction: row;
+    align-items: center;
+  }
+  [data-hand] :scope .terminal-proposal-state {
+    flex: 1;
+  }
 }

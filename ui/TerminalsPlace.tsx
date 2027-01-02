@@ -10,6 +10,7 @@ import {
   SidebarLayout,
   TextField,
   useCompact,
+  useInHand,
   WindowActions,
 } from "@matter/ui";
 import { useMemo, useState } from "react";
@@ -20,7 +21,14 @@ import { commands, terminalsService } from "../src/service.js";
 import type { Shown } from "./catch-up.js";
 import { type KeptScreens, useKeptScreens } from "./kept-screens.js";
 import { Pane } from "./Pane.js";
-import { type Focus, useClose, useCreate, useFocus, useRows } from "./place-hooks.js";
+import {
+  type Focus,
+  useClose,
+  useCreate,
+  useFocus,
+  useListOnceClosed,
+  useRows,
+} from "./place-hooks.js";
 import { closingAsks } from "./rows.js";
 import { Sidebar } from "./Sidebar.js";
 import { SplitView } from "./SplitView.js";
@@ -40,9 +48,10 @@ interface Actions {
 
 export function TerminalsPlace({ params, client }: PlaceProps<typeof views, "terminals">) {
   const view = useLive(terminalsService.view);
-  const at = useFocus(view, params);
-  const opening = useCreate(at, params, view.terminals.length);
-  const closing = useClose(view, at);
+  const inHand = useInHand();
+  const at = useFocus(view, params, inHand);
+  const opening = useCreate(at, params, view.terminals.length, inHand);
+  const closing = useClose(view, at, inHand);
   const rows = useRows(client);
   const { on, naming, named, findRequest } = useActions(view, rows, opening, closing);
   const shownIn = useMemo(newView, []);
@@ -65,12 +74,13 @@ export function TerminalsPlace({ params, client }: PlaceProps<typeof views, "ter
       }}
       onClearEnded={rows.clearEnded}
       onRename={rows.rename}
-      onCreate={() => void opening.create()}
+      onCreate={() => opening.create()}
+      problem={problem}
     />
   );
   return (
     <SidebarLayout sidebar={sidebar} width={220}>
-      <NewActions create={opening.create} splits={at.focused !== undefined} />
+      {!inHand && <NewActions create={opening.create} splits={at.focused !== undefined} />}
       <Stage {...{ view, shownIn, kept, client, at, findRequest, problem, on }} />
       {closing.asks && (
         <ConfirmClose row={closing.asks} onConfirm={closing.close} onCancel={closing.cancel} />
@@ -148,12 +158,29 @@ interface StageProps {
   on: Actions;
 }
 
+/** In the hand, the terminal the person picked by itself, whatever it shares a
+ * tab with at the desk. */
+function OnePane(props: StageProps) {
+  const { focused } = props.at;
+  useListOnceClosed(props.view.terminals, focused);
+  return (
+    <div className="terminal-main">
+      <ProblemNotice className="terminal-place-problem" problem={props.problem} />
+      <div className="terminal-stage">
+        {focused && <PaneOf key={focused} id={focused} {...props} />}
+      </div>
+    </div>
+  );
+}
+
 /** The tabs, and the terminals of the one in front. */
 function Stage(props: StageProps) {
+  const inHand = useInHand();
   const { view, at, on } = props;
   const { tabs } = view;
   const { focused, tabbed } = at;
   const tab = tabs[tabbed.active];
+  if (inHand) return <OnePane {...props} />;
   return (
     <div className="terminal-main">
       {tabs.length > 1 && (
@@ -224,11 +251,10 @@ function ConfirmClose(props: {
   onCancel(): void;
 }) {
   const { row } = props;
-  const running = closingAsks(row) ?? "";
   return (
     <ConfirmModal
       title={`Close ${row.name}?`}
-      body={`${running.charAt(0).toUpperCase()}${running.slice(1)} is still running and will stop.`}
+      body={`${closingAsks(row)} is still running and will stop.`}
       destructive
       confirmLabel="Close terminal"
       onConfirm={() => props.onConfirm(row)}

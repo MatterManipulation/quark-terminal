@@ -97,6 +97,16 @@ export class PaneMarks {
     return best?.info.cwd;
   }
 
+  /** The screen's rows a command's prompt and typed line take, `bottom` the row
+   * after them; none once they are gone, or while a full-screen program shows. */
+  rowsOf(id: number): { top: number; bottom: number } | undefined {
+    const block = this.blocks.get(id);
+    const buffer = this.term.buffer.active;
+    if (!block?.prompt || block.prompt.isDisposed || buffer.type === "alternate") return undefined;
+    const top = block.prompt.line - buffer.viewportY;
+    return { top, bottom: top + typedRows(block) };
+  }
+
   /** Every mark goes: the screen is cleared or drawn afresh, or the pane goes. */
   clear(): void {
     for (const block of this.blocks.values()) {
@@ -169,7 +179,10 @@ export class PaneMarks {
         mark.type = "button";
         mark.className = "terminal-mark";
         const open = () => this.open(block.info, mark);
-        mark.addEventListener("pointerenter", open);
+        // A finger opens it by its tap, the click: its touch may be a swipe's start.
+        mark.addEventListener("pointerenter", ({ pointerType }) => {
+          if (pointerType !== "touch") open();
+        });
         mark.addEventListener("focus", open);
         mark.addEventListener("click", open);
         element.append(mark);
@@ -178,6 +191,11 @@ export class PaneMarks {
     }
     styled(block);
   }
+}
+
+/** How many rows a command's prompt and the line typed there take. */
+function typedRows({ prompt, output }: PaneBlock): number {
+  return prompt && output && !output.isDisposed ? Math.max(1, output.line - prompt.line) : 1;
 }
 
 /** A mark says how its command is: running, ended well, or failed, and who proposed it. */
@@ -189,10 +207,8 @@ function styled(block: PaneBlock) {
   mark.dataset.state = state;
   // The rows the mark spans, and of them the prompt and the command's line,
   // which its tools never cover.
-  const { prompt, output } = block;
-  const typed = prompt && output && !output.isDisposed ? Math.max(1, output.line - prompt.line) : 1;
   mark.dataset.rows = String(block.rows ?? 1);
-  mark.dataset.typed = String(typed);
+  mark.dataset.typed = String(typedRows(block));
   mark.classList.toggle("by-agent", info.by !== undefined);
   mark.setAttribute(
     "aria-label",

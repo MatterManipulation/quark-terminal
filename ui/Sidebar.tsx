@@ -4,6 +4,9 @@
 // Where it is shows on hover. With Terminal on more than one computer, each
 // computer's terminals are a block under its name, in the kit's order, as
 // last read and quiet while that computer is away: they open, and take no act.
+// In the hand it is a page: each terminal with its folder and what runs there
+// or waits for the person, and under them the last rows of its screen; its
+// acts in the menu a hold opens, and the search and New terminal in the bar.
 
 import { OnEach, useCall, useEverywhere, useNavigate, useUnreached } from "@matter/sdk/window";
 import {
@@ -15,14 +18,19 @@ import {
   StatusDot,
   Tooltip,
   useActionMenu,
+  useInHand,
   useRename,
   useSidebar,
+  WindowDock,
 } from "@matter/ui";
 import { type ReactNode, useRef, useState } from "react";
 import type { ProposalView, TerminalRow, TerminalsView } from "../src/model.js";
 import { terminalsService } from "../src/service.js";
+import type { Shown } from "./catch-up.js";
+import { again, handActs } from "./hand-acts.js";
 import { Icon } from "./icons.js";
-import { isEnded, markOf, ordered, programOf, subtitle } from "./rows.js";
+import { RowScreen, RowScreens } from "./RowScreen.js";
+import { isEnded, lineOf, markOf, ordered, programOf, subtitle } from "./rows.js";
 import type { views } from "./views.js";
 
 /** What the person does to a terminal of the window's own computer from its row. */
@@ -48,6 +56,7 @@ export function Sidebar({
   onClearEnded,
   onRename,
   onCreate,
+  problem,
 }: {
   rows: readonly TerminalRow[];
   proposals: readonly ProposalView[];
@@ -60,8 +69,12 @@ export function Sidebar({
   onRestart(id: string): void;
   onClearEnded(): void;
   onRename(id: string, name: string): void;
-  onCreate(): void;
+  /** Answers whether it opened one. */
+  onCreate(): Promise<boolean> | undefined;
+  /** What went wrong, said here in the hand, where the page beside is unseen. */
+  problem?: Shown | undefined;
 }) {
+  const inHand = useInHand();
   // A pick puts a terminal in front: a drawer the sidebar lies in on a
   // narrow window closes on it.
   const { picked } = useSidebar();
@@ -69,6 +82,10 @@ export function Sidebar({
     then();
     picked();
   };
+  // In the hand the new terminal's page comes once it is that terminal's.
+  const create = inHand
+    ? () => void onCreate()?.then((made) => made && picked())
+    : pick(() => void onCreate());
   const [query, setQuery] = useState("");
   const everywhere = useEverywhere(terminalsService.view);
   const unreached = useUnreached();
@@ -93,22 +110,36 @@ export function Sidebar({
         rename: onRename,
         clearEnded: onClearEnded,
       }}
-      onCreate={pick(onCreate)}
+      onCreate={create}
       wrap={wrap}
     />
   );
 
-  return (
+  // Escape empties it first, as the kit's search does.
+  const search = searchable && (
+    <SearchField
+      variant="quiet"
+      className="terminal-search"
+      label="Search terminals"
+      value={query}
+      onValue={setQuery}
+    />
+  );
+
+  const page = (
     <nav className="terminal-sidebar" aria-label="Terminals">
-      {searchable && (
-        // Escape empties it first, as the kit's search does.
-        <SearchField
-          variant="quiet"
-          className="terminal-search"
-          label="Search terminals"
-          value={query}
-          onValue={setQuery}
-        />
+      {inHand ? (
+        <>
+          <WindowDock
+            label="Terminals"
+            lead={{ label: "New terminal", icon: "add", onSelect: create }}
+          >
+            {search}
+          </WindowDock>
+          <ProblemNotice className="terminal-place-problem" problem={problem} />
+        </>
+      ) : (
+        search
       )}
       {others.length === 0 ? (
         own(false, (lists) => <div className="terminal-rows-scroll">{lists}</div>)
@@ -117,9 +148,7 @@ export function Sidebar({
           <OnEach
             of={everywhere}
             beside={(computer) =>
-              !isAway(computer) && (
-                <NewOn name={computer.name} {...(computer.own && { create: pick(onCreate) })} />
-              )
+              !isAway(computer) && <NewOn name={computer.name} {...(computer.own && { create })} />
             }
           >
             {(computer) =>
@@ -139,6 +168,7 @@ export function Sidebar({
       )}
     </nav>
   );
+  return inHand ? <RowScreens>{page}</RowScreens> : page;
 }
 
 /** A computer's heading's New terminal, on it: the window's own computer's is
@@ -220,6 +250,7 @@ function Terminals({
   // Ended terminals fold away, unless a search looks among them or one in
   // front is there, until the person folds or unfolds them.
   const [openEnded, setOpenEnded] = useState<boolean>();
+  const inHand = useInHand();
   const shown = ordered(rows, query);
   const live = shown.filter((row) => !isEnded(row));
   const ended = shown.filter(isEnded);
@@ -231,7 +262,7 @@ function Terminals({
         row={row}
         home={home}
         mark={markOf(row, proposals)}
-        waiting={proposals.filter((each) => each.terminal === row.id).length}
+        waiting={proposals.filter((each) => each.terminal === row.id)}
         current={row.id === focused}
         shown={row.id !== focused && inFront.includes(row.id)}
         onOpen={() => open(row.id)}
@@ -249,17 +280,25 @@ function Terminals({
 
   if (away && (rows.length === 0 || query.trim())) return null;
   if (rows.length === 0)
-    return onCreate ? (
+    return !onCreate ? (
+      <ListState tone="muted" className="terminal-none">
+        No terminals.
+      </ListState>
+    ) : inHand ? (
+      <ListState className="terminal-none">Terminals you open are listed here.</ListState>
+    ) : (
       <ListState>
         <Button size="sm" onClick={onCreate}>
           New terminal
         </Button>
       </ListState>
-    ) : (
-      <ListState tone="muted">No terminals.</ListState>
     );
   if (shown.length === 0)
-    return <ListState tone="muted">No terminal matches “{query.trim()}”.</ListState>;
+    return (
+      <ListState tone="muted" className="terminal-none">
+        No terminal matches “{query.trim()}”.
+      </ListState>
+    );
   return wrap(
     <>
       {live.length > 0 && (
@@ -316,7 +355,8 @@ function Row({
   row: TerminalRow;
   home: string;
   mark: ReturnType<typeof markOf>;
-  waiting: number;
+  /** The proposals that wait there. */
+  waiting: readonly ProposalView[];
   current: boolean;
   /** Beside the current one in a split. */
   shown: boolean;
@@ -327,6 +367,7 @@ function Row({
   acts?: { onClose(): void; onRestart(): void; onRename(name: string): void };
 }) {
   const acts = away ? undefined : given;
+  const inHand = useInHand();
   const opener = useRef<HTMLButtonElement>(null);
   const naming = useCall(terminalsService.nameTerminal, { latest: true });
   const renaming = useRename({
@@ -342,6 +383,8 @@ function Row({
 
   const ended = isEnded(row);
   const job = row.status.state === "running" ? programOf(row.status.command) : undefined;
+  const waits =
+    waiting.length === 1 ? "A command waits for you" : `${waiting.length} commands wait for you`;
 
   return (
     <>
@@ -360,27 +403,25 @@ function Row({
             onClick={onOpen}
             onDoubleClick={acts && byHand.onSelect}
           >
-            <span className="terminal-row-glyph" data-state={row.status.state}>
-              <Icon name="terminal" />
-            </span>
+            {!inHand && (
+              <span className="terminal-row-glyph" data-state={row.status.state}>
+                <Icon name="terminal" />
+              </span>
+            )}
             <span
               className={`terminal-row-name${renaming.naming ? " matter-naming" : ""}`}
               aria-busy={renaming.naming || undefined}
             >
               {row.name}
             </span>
-            {job && !mark && <span className="terminal-row-job">{job}</span>}
+            {inHand && (
+              <span className="terminal-row-line" data-mark={mark}>
+                {lineOf(row, waiting, home)}
+              </span>
+            )}
+            {job && !mark && !inHand && <span className="terminal-row-job">{job}</span>}
             {mark === "proposal" && (
-              <span
-                className="terminal-needs-you"
-                role="img"
-                aria-label={
-                  waiting === 1 ? "A command waits for you" : `${waiting} commands wait for you`
-                }
-                title={
-                  waiting === 1 ? "A command waits for you" : `${waiting} commands wait for you`
-                }
-              />
+              <span className="terminal-needs-you" role="img" aria-label={waits} title={waits} />
             )}
             {mark === "failed" && (
               <StatusDot tone="danger" size="sm" title="Its last command failed" />
@@ -388,9 +429,10 @@ function Row({
             {mark === "unseen" && (
               <span className="terminal-row-unseen" title="Finished while you were away" />
             )}
+            {inHand && !ended && <RowScreen id={row.id} away={away} row={opener} />}
           </button>
         )}
-        {acts && !renaming.editing && ended && (
+        {acts && !inHand && !renaming.editing && ended && (
           <Tooltip label="Start again">
             <Button
               size="xs"
@@ -402,7 +444,7 @@ function Row({
             />
           </Tooltip>
         )}
-        {acts && !renaming.editing && (
+        {acts && !inHand && !renaming.editing && (
           <Tooltip label={ended ? "Remove from the list" : "Close"}>
             <Button
               size="xs"
@@ -420,7 +462,16 @@ function Row({
         <ActionMenu
           menu={menu}
           label={`Options for ${row.name}`}
-          groups={[[{ ...byHand, label: "Rename terminal…" }, byAgent]]}
+          name={row.name}
+          detail={subtitle(row, home)}
+          groups={
+            inHand
+              ? [
+                  ...(ended ? [again(acts.onRestart)] : []),
+                  ...handActs({ onRename: byHand.onSelect, byAgent, ended, onClose: acts.onClose }),
+                ]
+              : [[{ ...byHand, label: "Rename terminal…" }, byAgent]]
+          }
         />
       )}
     </>

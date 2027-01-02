@@ -4,6 +4,7 @@
 // colours pass through untouched.
 
 import type { ITheme } from "@xterm/xterm";
+import type { CellColor, GlimpseRun } from "../src/model.js";
 
 export type Rgba = readonly [r: number, g: number, b: number, a: number];
 
@@ -162,6 +163,82 @@ export function themeOf(roles: Roles, mode: "dark" | "light", glass = false): IT
     cyan,
     brightCyan,
   };
+}
+
+const NAMED = [
+  "black",
+  "red",
+  "green",
+  "yellow",
+  "blue",
+  "magenta",
+  "cyan",
+  "white",
+  "brightBlack",
+  "brightRed",
+  "brightGreen",
+  "brightYellow",
+  "brightBlue",
+  "brightMagenta",
+  "brightCyan",
+  "brightWhite",
+] as const satisfies readonly (keyof ITheme)[];
+
+/** `#rrggbb` as its channels; black for none. */
+const rgbaOf = (text = ""): Rgba => {
+  const value = Number.parseInt(text.slice(1, 7), 16);
+  return [value >> 16, (value >> 8) & 255, value & 255, 1];
+};
+
+/** A cell's colour: the theme's sixteen, then the cube and the greys every
+ * terminal has at the same numbers, or the program's own. */
+function cellColor(color: CellColor, theme: ITheme): Rgba {
+  if (typeof color === "string") return rgbaOf(color);
+  const named = NAMED[color];
+  if (named) return rgbaOf(theme[named]);
+  if (color >= 232) {
+    const grey = 8 + (color - 232) * 10;
+    return [grey, grey, grey, 1];
+  }
+  const step = (at: number) => (at === 0 ? 0 : 55 + at * 40);
+  const at = color - 16;
+  return [step(Math.floor(at / 36)), step(Math.floor(at / 6) % 6), step(at % 6), 1];
+}
+
+const BLACK: Rgba = [0, 0, 0, 1];
+const WHITE: Rgba = [255, 255, 255, 1];
+
+/** `color` as xterm.js's minimum contrast nudges it on `behind`: away from it
+ * first, the other way where there is no room. */
+function nudged(color: Rgba, behind: Rgba, ratio: number): Rgba {
+  if (contrast(color, behind) >= ratio) return color;
+  const darker = luminance(color) < luminance(behind);
+  const away = readable(color, behind, darker ? BLACK : WHITE, ratio);
+  if (contrast(away, behind) >= ratio) return away;
+  const other = readable(color, behind, darker ? WHITE : BLACK, ratio);
+  return contrast(other, behind) > contrast(away, behind) ? other : away;
+}
+
+/** What xterm.js never nudges: a prompt's drawn edges, boxes and blocks, which
+ * meet the ground beside them. */
+const DRAWN_EDGE = /^[\ue0a4-\ue0d6\u2500-\u259f]/;
+
+/** The colours of a run in the list's small screen, on `ground`, as a pane
+ * draws its cells: each nudged to read unless the person keeps them `exact`. */
+export function runColors(
+  run: GlimpseRun,
+  theme: ITheme,
+  ground: Rgba,
+  exact: boolean,
+): { color: string; background?: string } {
+  const fg = run.fg === undefined ? rgbaOf(theme.foreground) : cellColor(run.fg, theme);
+  const bg = run.bg === undefined ? ground : cellColor(run.bg, theme);
+  const [ink, behind] = run.inverse ? [bg, fg] : [fg, bg];
+  const kept = exact || DRAWN_EDGE.test(run.text);
+  // Dim text needs half the contrast, else it would read as any other.
+  const read = kept ? ink : nudged(ink, behind, READABLE / (run.dim ? 2 : 1));
+  const color = hex(run.dim && read === ink ? mix(ink, behind, 0.5) : read);
+  return run.inverse || run.bg !== undefined ? { color, background: hex(behind) } : { color };
 }
 
 /** The find bar's match colours, in the same roles. */

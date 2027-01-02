@@ -23,6 +23,7 @@ import {
   paneGround,
   type Rgba,
   type Roles,
+  runColors,
   seesGlass,
   themeOf,
 } from "../ui/palette.js";
@@ -226,7 +227,7 @@ describe("the sidebar", () => {
     );
     expect(closingAsks(row("a", { status: { state: "ended", how: "Ended" } }))).toBeUndefined();
     // A shell without integration may be running anything.
-    expect(closingAsks(row("a", { status: { state: "open" } }))).toBe("its shell");
+    expect(closingAsks(row("a", { status: { state: "open" } }))).toBe("Its shell");
   });
 
   test("the proposals waiting under the one shown", () => {
@@ -320,6 +321,57 @@ describe("colours from the theme's roles", () => {
 
   test("a colour that already reads is left as the theme has it", () => {
     expect(themeOf(dark, "dark").blue).toBe("#7aa2f7");
+  });
+
+  describe("a run of the list's small screen", () => {
+    const theme = themeOf(dark, "dark");
+    const ground: Rgba = [22, 22, 30, 1];
+    const of = (run: Parameters<typeof runColors>[0], exact = false) =>
+      runColors(run, theme, ground, exact);
+
+    test("is in the terminal's palette, a program's own colours as they are", () => {
+      expect(of({ text: "a" })).toEqual({ color: theme.foreground });
+      expect(of({ text: "a", fg: 2 })).toEqual({ color: theme.green });
+      expect(of({ text: "a", fg: 12 })).toEqual({ color: theme.brightBlue });
+      expect(of({ text: "a", fg: 208 })).toEqual({ color: "#ff8700" });
+      expect(of({ text: "a", fg: 250 })).toEqual({ color: "#bcbcbc" });
+      expect(of({ text: "a", fg: "#50fa7b" })).toEqual({ color: "#50fa7b" });
+    });
+
+    test("turned round, has the text's colour behind it and the ground's as its text", () => {
+      expect(of({ text: "a", inverse: true })).toEqual({
+        color: "#16161e",
+        background: theme.foreground,
+      });
+    });
+
+    test("reads on what is behind it, dark on light and light on dark, unless kept exact", () => {
+      const unreadable = { text: "a", fg: "#202030" } as const;
+      expect(contrast(parse(of(unreadable).color), ground)).toBeGreaterThanOrEqual(4.45);
+      expect(of(unreadable, true).color).toBe("#202030");
+      for (const [fg, bg] of [
+        ["#808080", "#a0a0a0"],
+        ["#a0a0a0", "#808080"],
+        ["#ffffff", "#ffff00"],
+      ] as const) {
+        const { color, background } = of({ text: "a", fg, bg });
+        expect(background).toBe(bg);
+        expect(contrast(parse(color), parse(bg)), `${fg} on ${bg}`).toBeGreaterThanOrEqual(4.45);
+      }
+    });
+
+    test("a prompt's drawn edge keeps its colour, to meet the ground beside it", () => {
+      expect(of({ text: "\ue0b0", fg: "#202030" }).color).toBe("#202030");
+      expect(of({ text: "█", fg: "#202030" }).color).toBe("#202030");
+    });
+
+    test("dim is half way to what is behind it", () => {
+      const { color } = of({ text: "a", dim: true });
+      expect(contrast(parse(color), ground)).toBeLessThan(
+        contrast(parse(theme.foreground), ground),
+      );
+      expect(contrast(parse(color), ground)).toBeGreaterThan(2.2);
+    });
   });
 
   test("the background is the window's, solid, so dim text draws without a box", () => {

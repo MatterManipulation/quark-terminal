@@ -254,6 +254,12 @@ test("asked, Edit turns the command into a field; Enter runs the edited text at 
   const field = document.querySelector("textarea") as HTMLTextAreaElement;
   typeInto(field, "npm test -- --watch=false");
   expect(byRole("button", "Run edited")).toBeDefined();
+  // An input method's Enter takes its word; Safari says so by the code alone.
+  for (const said of [{ isComposing: true }, { keyCode: 229 }])
+    await act(async () => {
+      field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, ...said }));
+    });
+  expect(terminal.asked).toEqual([]);
   await press(field, "Enter");
   expect(terminal.asked.map(({ member, input }) => ({ member, input }))).toEqual([
     {
@@ -481,13 +487,20 @@ test("a terminal renamed from its menu is asked its name in a dialog of its own"
 
 test("find looks for what is typed as it is typed, and again as a toggle changes", async () => {
   const sought: { text: string; caseSensitive?: boolean; regex?: boolean }[] = [];
+  // The addon counts anew only for words it doesn't hold: it misses a changed option.
+  let held: string | undefined;
+  const counted: string[] = [];
   const search = {
     findNext: (text: string, options: { caseSensitive?: boolean; regex?: boolean }) => {
       sought.push({ text, caseSensitive: options.caseSensitive, regex: options.regex });
+      if (text !== held) counted.push(text);
+      held = text;
       return true;
     },
     findPrevious: () => true,
-    clearDecorations: () => undefined,
+    clearDecorations: () => {
+      held = undefined;
+    },
     onDidChangeResults: () => ({ dispose: () => undefined }),
   };
   draw(<FindBar search={search as never} colors={{} as never} onClose={() => undefined} />);
@@ -499,6 +512,7 @@ test("find looks for what is typed as it is typed, and again as a toggle changes
     { text: "npm", caseSensitive: true, regex: false },
     { text: "npm", caseSensitive: true, regex: true },
   ]);
+  expect(counted).toEqual(["npm", "npm", "npm"]);
 });
 
 // —— A pane's feed, read while the person can see the pane ——

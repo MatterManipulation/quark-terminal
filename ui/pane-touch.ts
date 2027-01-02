@@ -4,13 +4,16 @@
 // it is plainly its own: one finger, gone further up or down than across, past
 // a tap's jitter, toward lines there are. Anything else stays the browser's: a
 // tap brings the keyboard, a pinch zooms, and at the scrollback's end the page
-// that holds the pane scrolls on. A full-screen program (less, vim) has no
-// scrollback, and is left alone.
+// that holds the pane scrolls on. A full-screen program (less, vim), or one that
+// follows the mouse, scrolls itself: it gets the wheel a mouse would turn there,
+// which xterm.js puts as the program asked, in mouse reports or arrow keys.
 
 import type { IDisposable, Terminal } from "@xterm/xterm";
 
 /** How far a finger goes before a drag is the pane's: past a tap's jitter. */
 export const DRAG_PX = 8;
+/** Told on the pane's element as a drag scrolls a row or turns the wheel: its finger is no tap's. */
+export const SCROLLED = "terminal-scrolled";
 
 /** Scrolls `term` by the rows a one-finger drag on `element` covers, each
  * `rowHeight()` pixels tall. */
@@ -32,10 +35,27 @@ export function scrollsByTouch(
     const [only, second] = event.touches;
     return only && !second ? { x: only.clientX, y: only.clientY } : undefined;
   };
+  /** Whether the program scrolls itself, by the wheel. */
+  const turnsWheel = () =>
+    term.buffer.active.type === "alternate" ||
+    !["none", "x10"].includes(term.modes.mouseTrackingMode);
+  /** Turns the wheel a line at a time, where the finger is. */
+  const turn = (rows: number, { x, y }: { x: number; y: number }) => {
+    for (let left = Math.abs(rows); left > 0; left -= 1)
+      term.element?.dispatchEvent(
+        new WheelEvent("wheel", {
+          deltaY: Math.sign(rows),
+          deltaMode: WheelEvent.DOM_DELTA_LINE,
+          clientX: x,
+          clientY: y,
+          cancelable: true,
+        }),
+      );
+  };
   /** Whether the terminal has lines to show toward `down` (earlier lines, as the finger moves down). */
   const canScroll = (down: boolean) => {
+    if (turnsWheel()) return true;
     const buffer = term.buffer.active;
-    if (buffer.type !== "normal") return false;
     return down ? buffer.viewportY > 0 : buffer.viewportY < buffer.baseY;
   };
   /** Whether a move from where the finger came down makes the drag the pane's. */
@@ -70,8 +90,10 @@ export function scrollsByTouch(
     last = at.y;
     const rows = Math.trunc(rest / height);
     if (rows === 0) return;
-    term.scrollLines(rows);
+    if (turnsWheel()) turn(rows, at);
+    else term.scrollLines(rows);
     rest -= rows * height;
+    element.dispatchEvent(new Event(SCROLLED));
   };
   element.addEventListener("touchstart", start, { passive: true });
   element.addEventListener("touchmove", move, { passive: false });

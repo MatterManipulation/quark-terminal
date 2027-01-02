@@ -83,13 +83,22 @@ test("a second finger landing makes it a pinch, the browser's, even after the fi
   expect(at()).toBe(bottom - 3);
 });
 
-test("a full-screen program's screen isn't scrolled by a finger", async () => {
-  const term = new Terminal({ cols: 20, rows: 4, allowProposedApi: true });
-  await new Promise<void>((done) => term.write("\x1b[?1049h", done));
-  const element = document.createElement("div");
-  scrollsByTouch(element, term, () => 10);
+test.each([
+  ["full-screen", "\x1b[?1049h"],
+  ["mouse-following", "\x1b[?1000h"],
+])("a %s program gets the wheel, a line for each row a finger is drawn", async (_, asks) => {
+  const { term, element, at } = await pane();
+  await new Promise<void>((done) => term.write(asks, done));
+  const bottom = at();
+  // xterm.js draws nothing in jsdom: what it would draw in stands here.
+  const drawn = document.createElement("div");
+  Object.defineProperty(term, "element", { value: drawn });
+  const turned: number[] = [];
+  drawn.addEventListener("wheel", (event) => turned.push(event.deltaY));
   touch(element, "touchstart", [50, 100]);
-  const moved = touch(element, "touchmove", [50, 150]);
-  expect(moved.defaultPrevented).toBe(false);
-  expect(term.buffer.active.viewportY).toBe(0);
+  expect(touch(element, "touchmove", [50, 125]).defaultPrevented).toBe(true);
+  expect(turned).toEqual([-1, -1]);
+  touch(element, "touchmove", [50, 95]);
+  expect(turned).toEqual([-1, -1, 1, 1]);
+  expect(at()).toBe(bottom);
 });

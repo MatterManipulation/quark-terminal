@@ -152,6 +152,33 @@ export const tailSchema = Schema.Struct({
 });
 export type Tail = typeof tailSchema.Type;
 
+/** A colour a program chose: its number in the terminal's palette, or its own
+ * as `#rrggbb`. */
+const cellColorSchema = Schema.Union([
+  int.check(Schema.isBetween({ minimum: 0, maximum: 255 })),
+  Schema.String,
+]);
+export type CellColor = typeof cellColorSchema.Type;
+const stroke = Schema.optionalKey(Schema.Literal(true));
+/** Text of one style in a row. A colour left out is the terminal's own. */
+const glimpseRunSchema = Schema.Struct({
+  text: Schema.String,
+  fg: Schema.optionalKey(cellColorSchema),
+  bg: Schema.optionalKey(cellColorSchema),
+  bold: stroke,
+  dim: stroke,
+  italic: stroke,
+  underline: stroke,
+  strike: stroke,
+  inverse: stroke,
+});
+export type GlimpseRun = typeof glimpseRunSchema.Type;
+
+/** What a terminal shows now, in small: the last rows with something on them,
+ * for the person's own list on a phone. */
+export const glimpseSchema = Schema.Struct({ rows: Schema.Array(Schema.Array(glimpseRunSchema)) });
+export type Glimpse = typeof glimpseSchema.Type;
+
 export const SHELL_CURSORS = ["block", "bar", "underline"] as const;
 
 /** A CSS font family list the person names: names, quotes, commas, spaces. */

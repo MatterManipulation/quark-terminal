@@ -46,6 +46,8 @@ Double-click a terminal in the sidebar to rename it. Right-click it there, or in
 
 Choose **Find…** in a terminal’s context menu to search its output, or use a command's mark to copy or rerun it. **⌘-click** (**Ctrl-click** on Windows and Linux) opens links and file paths. Drop a file to type its path.
 
+On a phone, the list shows the last three rows of each running terminal. Pick one, tap its screen to type, hold it to select and copy, and pinch to size its words. The bar has the keys a phone's keyboard hasn't: esc, tab, ctrl and the arrows.
+
 Matter's search finds terminals by name, with their folders beside them. You can also open a new terminal there.
 
 ## Run code from a conversation

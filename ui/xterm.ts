@@ -13,6 +13,7 @@ import { LINK_OSC, swallowMarks } from "../src/marks.js";
 import type { Look } from "../src/model.js";
 import {
   matchColors,
+  mix,
   PALETTE_ROLES,
   paneGround,
   type Rgba,
@@ -52,6 +53,42 @@ function answerNothing(term: Terminal) {
   // No clipboard access for programs.
   parser.registerOscHandler(52, swallow);
   swallowMarks(parser);
+}
+
+/** Opens `term` in `element` with its columns as wide as its letters. xterm.js
+ * measures a letter on a canvas, which Android's font size leaves as it is
+ * while the page's text grows or shrinks by it. Where the page draws another
+ * size than asked, xterm.js finds no canvas, and so measures in the page. */
+function openAsDrawn(term: Terminal, element: HTMLElement, fontSize: number) {
+  element.style.fontSize = `${fontSize}px`;
+  const drawn = Number.parseFloat(getComputedStyle(element).fontSize);
+  element.style.fontSize = "";
+  if (drawn === fontSize) return term.open(element);
+  const canvas = globalThis.OffscreenCanvas;
+  Object.assign(globalThis, { OffscreenCanvas: undefined });
+  try {
+    term.open(element);
+  } finally {
+    globalThis.OffscreenCanvas = canvas;
+  }
+}
+
+/** Keeps xterm.js's hidden input at the cursor. It goes there itself as what
+ * is written moves the cursor, but not as a resize does: left where the cursor
+ * was, under a phone's keyboard, the next key has the browser scroll the pane
+ * to it and the text out of sight. */
+function keepInputAtCursor(term: Terminal) {
+  const input = term.textarea;
+  const screen = term.element?.querySelector<HTMLElement>(".xterm-screen");
+  if (!input || !screen) return;
+  term.onRender(() => {
+    const { cursorX, cursorY } = term.buffer.active;
+    // The size xterm.js gave its screen, read without a layout.
+    const { width, height } = screen.style;
+    const column = Math.min(cursorX, term.cols - 1);
+    input.style.left = `${(column * Number.parseFloat(width)) / term.cols}px`;
+    input.style.top = `${(cursorY * Number.parseFloat(height)) / term.rows}px`;
+  });
 }
 
 /** Links to what xterm never opens, files above all (`ls --hyperlink`),
@@ -113,7 +150,8 @@ export function draw(
   term.loadAddon(search);
   answerNothing(term);
   onlyWebLinks(term);
-  term.open(element);
+  openAsDrawn(term, element, settings.fontSize);
+  keepInputAtCursor(term);
   const measureHost = isolateWidthMeasure(term.element);
   // Matter's palette leaves its own keys (Ctrl+K off macOS) to the shell
   // while a terminal has focus.
@@ -301,6 +339,9 @@ export function useLook(
 ): {
   theme: ITheme;
   ground: string;
+  /** The quiet ground a list's small screens lie on, solid: the sunken role,
+   * or a step off it in the dark, where a phone's page is as dark itself. */
+  small: Rgba;
   font: string;
   matches: ReturnType<typeof matchColors>;
 } {
@@ -314,6 +355,7 @@ export function useLook(
     return {
       theme: themeOf(roles, mode, glass),
       ground: paneGround(roles["--matter-window"], glass),
+      small: mix(roles["--matter-text"], roles["--matter-sunken"], mode === "dark" ? 0.06 : 0),
       font: `${fontFamily ?? (variables["--matter-font-mono"] || "monospace")}, "${SYMBOLS_FONT}"`,
       matches: matchColors(roles),
     };
