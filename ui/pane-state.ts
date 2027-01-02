@@ -29,6 +29,7 @@ import { shellKind } from "../src/shells.js";
 import { type Heard, type Shown, useCatchUp } from "./catch-up.js";
 import { handActs } from "./hand-acts.js";
 import { useHandSize } from "./hand-size.js";
+import type { KeptScreens } from "./kept-screens.js";
 import { type HeldAt, withCtrl } from "./pane-hand.js";
 import {
   useAway,
@@ -53,13 +54,13 @@ export interface PaneProps {
   client: QuarkClient;
   focused: boolean;
   home: string;
-  /** Terminal's symbols font on disk. */
-  symbols: string;
   /** Each time it changes while this pane is in front, the find bar opens. */
   findRequest: number;
   onFocus(): void;
   /** Start again, choosing another folder when its own is gone. */
   onRestart(): void;
+  /** Where its window keeps the screens of panes that left. */
+  kept?: KeptScreens;
   /** What Terminal's own window offers on a terminal; a pane held in another
    * quark has none of it. */
   window?: WindowActions;
@@ -122,10 +123,10 @@ export function useDrawn(
   const away = useComputer()?.reached === false;
   const send = useKeys(row.id, me, away, setProblem);
   const screen = useScreen(host, {
+    id: row.id,
+    kept: props.kept,
     settings,
     look,
-    client: props.client,
-    symbols: props.symbols,
     cwd: () => row.cwd,
     onMark,
     // Keys meant for a screen the person can't see go nowhere.

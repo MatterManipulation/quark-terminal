@@ -1,4 +1,4 @@
-The Apache License 2.0 covers one icon set in `SymbolsNerdFontMono-Regular.ttf`, as Nerd Fonts
+The Apache License 2.0 covers one icon set in `SymbolsNerdFontMono-Regular.woff2`, as Nerd Fonts
 v3.5.1 lists it: MaterialDesign, Pictogrammers' Material Design Icons
 (https://github.com/Templarian/MaterialDesign-Font). Its licence statement, as Nerd Fonts carries it
 (https://github.com/ryanoasis/nerd-fonts/blob/v3.5.1/src/glyphs/materialdesign/LICENSE):

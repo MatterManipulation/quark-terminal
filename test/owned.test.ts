@@ -227,3 +227,30 @@ it.effect("as Terminal stops, a terminal's last screen is kept after any keeping
     expect(kept[1]).toContain("printed as it was being kept");
   }),
 );
+
+it.effect("what is being kept as Terminal stops is there once", () =>
+  Effect.gen(function* () {
+    const { terminals, home, screens, scope, keeping } = yield* registryOn(staying);
+    const { id } = yield* terminals.create(home);
+    const terminal = yield* terminals.need(id);
+    yield* atPromptOf(terminal);
+    yield* TestClock.adjust(CHECKPOINT_MS);
+    const under = yield* held;
+    yield* Ref.set(keeping, under.pass);
+    yield* terminal.print("added");
+    yield* TestClock.adjust(CHECKPOINT_MS);
+    yield* under.reached;
+    const stopping = yield* Effect.forkChild(Scope.close(scope, Exit.void), {
+      startImmediately: true,
+    });
+    yield* screens.stoppedOrJoined;
+    yield* under.open;
+    yield* Fiber.join(stopping);
+    // Whether it was is not known: the screen is kept whole after it.
+    const [first, added, last] = yield* screens.kept;
+    expect(first).not.toContain("added");
+    expect(added).toContain("added");
+    expect(last?.split("added")).toHaveLength(2);
+    expect(last).toContain("$");
+  }),
+);

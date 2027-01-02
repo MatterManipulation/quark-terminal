@@ -1,7 +1,7 @@
 import { QUARK_LIMITS } from "@matter/sdk";
 import * as Schema from "effect/Schema";
 import { describe, expect, test } from "vitest";
-import { agentFits, withinBudget } from "../src/budget.js";
+import { agentFits, fitted } from "../src/budget.js";
 import {
   type Binding,
   COMMAND_BYTES,
@@ -14,13 +14,21 @@ import {
 } from "../src/dispatch.js";
 import { folderName, numbered } from "../src/held.js";
 import { findLinks, safeUrl } from "../src/links.js";
-import { type ProposeAnswer, proposeInput } from "../src/model.js";
+import { type ProposeAnswer, proposeInput, SHOWN_LINES } from "../src/model.js";
 import { paletteOf } from "../src/palette.js";
 import { piecesOf } from "../src/pieces.js";
 import { answerOf } from "../src/proposals.js";
 import { quotePath, typedPaths } from "../src/quoting.js";
 import { listedState } from "../src/read.js";
-import { integrates, launch, posixLocale, shellKind, shellsIn, shellTitle } from "../src/shells.js";
+import {
+  integrates,
+  launch,
+  posixLocale,
+  shellKind,
+  shellsIn,
+  shellTitle,
+  titledCommand,
+} from "../src/shells.js";
 import { views } from "../ui/views.js";
 
 describe("what can be a command", () => {
@@ -310,7 +318,7 @@ describe("an agent's answer, within what Matter lets through", () => {
       fits(answer);
       expect(outputOf(answer).length).toBeGreaterThan(2_000);
       expect(outputOf(answer).endsWith(`${output.slice(-10)}end`)).toBe(true);
-      expect(answer).toMatchObject({ outcome: { kind: "ran", truncated: true } });
+      expect(answer).toMatchObject({ outcome: { kind: "ran", note: expect.any(String) } });
     }
   });
 
@@ -350,11 +358,40 @@ describe("an agent's answer, within what Matter lets through", () => {
     });
   });
 
-  test("a read's answer, with no card, may use the whole of the agent's budget", () => {
+  test("a long output's answer says its exit first, and how to read the rest or do without", () => {
+    const lines = Array.from({ length: 3_000 }, (_, n) => `a line of output, number ${n + 1}`);
+    const { outcome } = answerOf(
+      input,
+      "p1",
+      "cat it",
+      { kind: "ended", exit: 2 },
+      { output: lines.join("\n"), truncated: false },
+    );
+    expect(Object.keys(outcome)).toEqual(["kind", "run", "command", "exit", "output", "note"]);
+    expect(outcome).toMatchObject({
+      output: lines.slice(-SHOWN_LINES).join("\n"),
+      note: "2,960 lines above left out: matter_terminal_read shows the lines holding some text with find, the page above with before: 40. If reading is off, propose a command that prints only what you need.",
+    });
+  });
+
+  test("one that still runs isn't told to propose another, which would wait behind it", () => {
+    const { outcome } = answerOf(input, "p1", "serve", "waiting", {
+      output: "a line\n".repeat(3_000),
+      truncated: false,
+    });
+    expect(outcome).toMatchObject({
+      kind: "running",
+      note: expect.stringMatching(/before: \d+\.$/),
+    });
+  });
+
+  test("a read of a terminal answers half of what Matter lets through", () => {
+    // More than that, and Claude Code hands its agent a file instead.
     const text = '"'.repeat(60_000);
-    const answer = withinBudget(text, (shown, cut) => ({ text: shown, cut }), agentFits);
-    expect(agentBytes(answer, false)).toBeLessThanOrEqual(QUARK_LIMITS.agentResultBytes);
-    expect(answer.text.length).toBeGreaterThan(25_000);
+    const answer = fitted(text.length, (start) => ({ text: text.slice(start) }), agentFits);
+    const bytes = agentBytes(answer, false);
+    expect(bytes).toBeLessThanOrEqual(QUARK_LIMITS.agentResultBytes / 2);
+    expect(bytes).toBeGreaterThan(QUARK_LIMITS.agentResultBytes / 2 - 10);
   });
 });
 
@@ -417,4 +454,21 @@ test("text cut into pieces is never cut inside a character", () => {
 
 test("Terminal has one window: an agent's open, Run and the palette go to the one the person has", () => {
   expect(views.terminals).toMatchObject({ oneWindow: true });
+});
+
+test("Command Prompt runs what its title says after its own path, and nothing at its prompt", () => {
+  const cmd = "C:\\Windows\\System32\\cmd.exe";
+  const ran = (title: string) => titledCommand(cmd, title);
+  expect(ran("")).toBeUndefined();
+  expect(ran(cmd)).toBeUndefined();
+  expect(ran("C:\\WINDOWS\\system32\\cmd.exe")).toBeUndefined();
+  expect(ran(`Administrator: ${cmd}`)).toBeUndefined();
+  expect(ran(`${cmd} - ping  -n 5 localhost`)).toBe("ping  -n 5 localhost");
+  expect(ran(`Administrator: ${cmd} - node server.js`)).toBe("node server.js");
+  expect(ran(`İnzibatçı: ${cmd} - node server.js`)).toBe("node server.js");
+  // A title a program gave it, and any other shell's.
+  expect(ran("npm run dev")).toBe("npm run dev");
+  expect(ran(`${cmd} (dev)`)).toBe(`${cmd} (dev)`);
+  expect(titledCommand("/bin/sh", "vim notes.md")).toBe("vim notes.md");
+  expect(titledCommand("/bin/sh", "")).toBeUndefined();
 });

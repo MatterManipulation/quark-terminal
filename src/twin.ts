@@ -10,7 +10,7 @@ import { Unicode11Addon } from "@xterm/addon-unicode11";
 import { type IMarker, Terminal as Xterm } from "@xterm/headless";
 import * as Effect from "effect/Effect";
 import type * as Scope from "effect/Scope";
-import { type Mark, PRIVATE_OSC, PROMPT_OSC, readMark } from "./marks.js";
+import { LINK_OSC, type Mark, PRIVATE_OSC, PROMPT_OSC, readMark } from "./marks.js";
 import { SequenceTracker } from "./vt.js";
 
 /** A trusted mark, where the cursor was when the twin met it: its line, kept
@@ -41,6 +41,13 @@ export interface Twin {
   /** The start of a sequence the last write left unfinished, which a parser
    * starting from a snapshot reads first; empty in ground. */
   readonly unfinished: () => string;
+  /** Holds on to a line above the normal screen, in place of the last one. */
+  readonly settle: (line: number) => void;
+  /** Where that line is now. Undefined once any line down to it may not be as
+   * it was: dropped, cleared, reset, or drawn at another size. */
+  readonly settled: () => number | undefined;
+  /** Clears all but the cursor's line, history too. */
+  readonly clear: () => void;
 }
 
 interface Parsing extends Chunk {
@@ -72,6 +79,34 @@ function build(cols: number, rows: number, scrollback: number): Twin {
   xterm.loadAddon(new Unicode11Addon());
   xterm.unicode.activeVersion = "11";
   const sequence = new SequenceTracker();
+  // The settled line. While a full-screen program shows its own screen xterm
+  // marks none, and only a resize, a reset or a shorter history moves the normal
+  // one's: one settled then is how far above that screen it is, which a shorter
+  // history leaves as it was, marked as the program ends.
+  let settled: IMarker | number | undefined;
+  const settle = (line: number | undefined) => {
+    if (typeof settled === "object") settled.dispose();
+    settled = undefined;
+    if (line === undefined) return;
+    const { active, normal } = xterm.buffer;
+    settled =
+      active.type === "alternate"
+        ? normal.baseY - line
+        : xterm.registerMarker(line - active.baseY - active.cursorY);
+  };
+  const settledAt = () => {
+    const line =
+      typeof settled === "number" ? xterm.buffer.normal.baseY - settled : (settled?.line ?? -1);
+    return line < 0 ? undefined : line;
+  };
+  xterm.onResize(() => settle(undefined));
+  xterm.buffer.onBufferChange(() => {
+    if (typeof settled === "number") settle(settledAt());
+  });
+  xterm.parser.registerEscHandler({ final: "c" }, () => {
+    settle(undefined);
+    return false;
+  });
   // The write being parsed: xterm calls back only while it parses one.
   let parsing: Parsing = { token: undefined, marks: [], answers: [], title: undefined };
   const met = (ident: number, data: string) => {
@@ -90,6 +125,9 @@ function build(cols: number, rows: number, scrollback: number): Twin {
     met(PRIVATE_OSC, data);
     return true;
   });
+  // Links aren't the twin's to open or to keep: xterm would hold a marker for
+  // each, and go over all of them at every line that leaves a full history.
+  xterm.parser.registerOscHandler(LINK_OSC, () => true);
   xterm.onData((data) => parsing.answers.push(data));
   xterm.onBinary((data) => parsing.answers.push(data));
   xterm.onTitleChange((title) => {
@@ -99,6 +137,13 @@ function build(cols: number, rows: number, scrollback: number): Twin {
     xterm,
     serializer,
     unfinished: () => sequence.unfinished,
+    settle,
+    settled: settledAt,
+    clear: () => {
+      // xterm leaves its marks where they were.
+      settle(undefined);
+      xterm.clear();
+    },
     // Never left half done: the next write's marks would be read as this one's.
     write: (data, token) =>
       Effect.uninterruptible(

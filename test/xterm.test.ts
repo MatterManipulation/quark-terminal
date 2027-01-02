@@ -13,6 +13,12 @@ window.matchMedia ??= (() => ({
   removeListener() {},
 })) as never;
 
+// Nor has it fonts: the symbols font never comes.
+class NoFont {
+  loaded = new Promise(() => {});
+}
+Object.assign(document, { fonts: { add: () => undefined } });
+
 let drawn: Drawn;
 const opened = () => {
   const host = document.body.appendChild(document.createElement("div"));
@@ -20,6 +26,7 @@ const opened = () => {
   return drawn.term;
 };
 beforeEach(() => {
+  vi.stubGlobal("FontFace", NoFont);
   // jsdom lays nothing out: 32 letters are 320 wide, a line 16 high.
   vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(320);
   vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(16);

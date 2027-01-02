@@ -48,7 +48,6 @@ export function Sidebar({
   rows,
   proposals,
   home,
-  symbols,
   focused,
   inFront,
   onOpen,
@@ -62,8 +61,6 @@ export function Sidebar({
   rows: readonly TerminalRow[];
   proposals: readonly ProposalView[];
   home: string;
-  /** Where the page finds Terminal's symbols font, for the hand's small screens. */
-  symbols?: string;
   focused: string | undefined;
   /** The terminals of the tab in front, drawn in the window now. */
   inFront: readonly string[];
@@ -171,7 +168,7 @@ export function Sidebar({
       )}
     </nav>
   );
-  return inHand ? <RowScreens symbols={symbols}>{page}</RowScreens> : page;
+  return inHand ? <RowScreens>{page}</RowScreens> : page;
 }
 
 /** A computer's heading's New terminal, on it: the window's own computer's is

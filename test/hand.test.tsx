@@ -42,7 +42,6 @@ const viewOf = (over: Partial<TerminalsView>): TerminalsView => ({
   tabs: [],
   proposals: [],
   home: "/Users/sam",
-  symbols: "",
   shells: [],
   ...over,
 });
@@ -81,6 +80,14 @@ vi.stubGlobal(
     }
   },
 );
+// Nor does it load fonts: the symbols font never comes.
+vi.stubGlobal(
+  "FontFace",
+  class {
+    loaded = new Promise(() => {});
+  },
+);
+Object.assign(document, { fonts: { add: () => undefined } });
 const resized = () =>
   act(async () => {
     for (const tell of [...sized]) tell();
@@ -142,8 +149,15 @@ async function open(
     "notifyAfter",
   ] as const)
     port.set(settings[key] as never, DEFAULT_SETTINGS[key] as never);
-  const place = <TerminalsPlace params={params} client={testClient()} />;
-  await act(async () => root.render(port.window(frame.wrap(place)).element));
+  const client = testClient();
+  /** Shows the window at a terminal, or as it opens. */
+  const at = (place: typeof params) =>
+    act(async () =>
+      root.render(
+        port.window(frame.wrap(<TerminalsPlace params={place} client={client} />)).element,
+      ),
+    );
+  await at(params);
   if (params.terminal) {
     const current = document.querySelector<HTMLElement>('.terminal-row-open[aria-current="page"]');
     if (!current) throw new Error(`${params.terminal} has no row in the list`);
@@ -151,6 +165,7 @@ async function open(
   }
   return {
     asked,
+    at,
     frame,
     port,
     of: (member: string) => asked.filter(([name]) => name === member),
@@ -390,6 +405,27 @@ test("ctrl lets go when the terminal leaves sight", async () => {
   expect(ctrlHeld()).toBe(false);
 });
 
+test("back at a terminal it is as it was drawn: no keyboard unasked, a tap brings it, and a letter goes once", async () => {
+  const terminals = [row("tapi00", "api"), row("tdocs0", "docs")];
+  const { at } = await open(viewOf({ terminals }), { terminal: "tapi00" });
+  const api = term;
+  const drawing = vi.mocked(xtermDrawing.draw);
+  const docs = new Terminal({ cols: 20, rows: 4, allowProposedApi: true });
+  drawing.mockReturnValue({ ...drawing.mock.results[0]?.value, term: docs });
+  await at({ terminal: "tdocs0" });
+  await at({ terminal: "tapi00" });
+  expect(panes()).toEqual(["Terminal api"]);
+  expect(drawing).toHaveBeenCalledTimes(2);
+  expect(focused).not.toHaveBeenCalled();
+  const sent: string[] = [];
+  api.onData((data) => sent.push(data));
+  await press("Control");
+  expect(focused).toHaveBeenCalledTimes(1);
+  await typed("c");
+  await typed("d");
+  expect(sent).toEqual(["\x03", "d"]);
+});
+
 test("several lines from the keyboard at the prompt are asked about, and run only once", async () => {
   await open(viewOf({ terminals: [row("tapi00", "api")] }), { terminal: "tapi00" });
   const sent = heard();
@@ -607,7 +643,9 @@ async function marked(before = "", promptRows = 1, proposals: ProposalView[] = [
     ],
     blocks: [{ id: 1, cwd: "/", command: "ls", exit: 0 }],
   }));
-  await act(async () => port.set(terminalsService.feed, { seq: 1, owner: null }, { id: "tapi00" }));
+  await act(async () =>
+    port.set(terminalsService.feed, { seq: 1, owner: null, steps: [] }, { id: "tapi00" }),
+  );
   await act(async () => vi.waitFor(() => expect(button("ls")).toBeDefined()));
   await press("ls");
   const tools = () => document.querySelector<HTMLElement>('[role="dialog"][aria-label="Command"]');

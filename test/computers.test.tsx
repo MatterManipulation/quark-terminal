@@ -43,6 +43,14 @@ globalThis.IntersectionObserver ??= class {
   disconnect() {}
 } as never;
 HTMLElement.prototype.scrollIntoView ??= () => {};
+// Nor does it load fonts: the symbols font never comes.
+vi.stubGlobal(
+  "FontFace",
+  class {
+    loaded = new Promise(() => {});
+  },
+);
+Object.assign(document, { fonts: { add: () => undefined } });
 
 /** A window of Terminal on `studio`, which the person is at or not, with
  * `laptop` running Terminal at the same source. */
@@ -69,7 +77,6 @@ const viewOf = (terminals: readonly TerminalRow[]): TerminalsView => ({
   tabs: terminals.map((each) => ({ terminal: each.id })),
   proposals: [],
   home: "/Users/sam",
-  symbols: "",
   shells: [],
 });
 
@@ -217,7 +224,6 @@ async function dropOn(here: boolean) {
           client={client(() => "/Users/sam/notes.md")}
           focused
           home="/Users/sam"
-          symbols=""
           findRequest={0}
           onFocus={() => {}}
           onRestart={() => {}}
@@ -276,7 +282,6 @@ test("a pasted file away from the terminal's computer types nothing; the pane sa
           client={client()}
           focused
           home="/Users/sam"
-          symbols=""
           findRequest={0}
           onFocus={() => {}}
           onRestart={() => {}}

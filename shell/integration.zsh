@@ -33,6 +33,10 @@ __mt_escape() {
   emulate -L zsh
   local s=${1//\\/\\\\}
   s=${s//;/\\x3b}
+  # A pasted script's own controls at once; any other, which few commands have,
+  # one character at a time, each in a process of its own.
+  s=${s//$'\n'/\\x0a}
+  s=${s//$'\t'/\\x09}
   if [[ $s == *[[:cntrl:]]* ]]; then
     local out= char
     for char in ${(s::)s}; do

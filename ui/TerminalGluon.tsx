@@ -39,7 +39,6 @@ export function TerminalGluon({ id, client, framed, open }: GluonProps<typeof vi
         client={client}
         focused
         home={view.home}
-        symbols={view.symbols}
         findRequest={0}
         onFocus={() => undefined}
         onRestart={() => void startAgain(id)}

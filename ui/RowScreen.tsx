@@ -23,24 +23,17 @@ import { loadSymbols, useLook } from "./xterm.js";
 interface ScreenLook {
   readonly look: ReturnType<typeof useLook>;
   readonly exact: boolean;
-  /** Where the symbols font is, for a prompt that draws icons. */
-  readonly symbols: string | undefined;
 }
 const LookContext = createContext<ScreenLook | undefined>(undefined);
 
 /** How the small screens in it are drawn, worked out once for all of them. */
-export function RowScreens(props: { symbols: string | undefined; children: ReactNode }) {
+export function RowScreens(props: { children: ReactNode }) {
   const { fontFamily, exactColors } = useLookSettings();
   const look = useLook(fontFamily, useRef(null));
-  return (
-    <LookContext value={{ look, exact: exactColors, symbols: props.symbols }}>
-      {props.children}
-    </LookContext>
-  );
+  // For a prompt that draws icons: fetched only once one is on screen.
+  useEffect(() => void loadSymbols(), []);
+  return <LookContext value={{ look, exact: exactColors }}>{props.children}</LookContext>;
 }
-
-/** Private use, where the symbols font has its icons. */
-const ICONS = /[\ue000-\uf8ff]|[\u{f0000}-\u{fffff}]/u;
 
 /** How far out of view a row is read: about a screen, so a scroll finds it drawn. */
 const NEAR = "100% 0px";
@@ -63,11 +56,6 @@ export function RowScreen(props: {
   const [kept, keep] = useState(now);
   if (now && now !== kept) keep(now);
   const rows = (now ?? kept)?.rows;
-  const symbols = drawn?.symbols;
-  const hasIcons = rows?.some((row) => row.some(({ text }) => ICONS.test(text)));
-  useEffect(() => {
-    if (hasIcons && symbols) void loadSymbols(symbols);
-  }, [hasIcons, symbols]);
 
   if (!drawn || rows?.length === 0) return null;
   if (!rows && (away || read.kind === "failed")) return null;

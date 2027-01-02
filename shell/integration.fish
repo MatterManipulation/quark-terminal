@@ -20,12 +20,13 @@ end
 
 # A value escaped so it can't end the mark: \ as \\, ; and controls as \xHH.
 function __mt_escape
-    set -l s (string replace -a '\\' '\\\\' -- $argv[1] | string replace -a ';' '\\x3b' | string join '\\x0a')
+    set -l s (string replace -a '\\' '\\\\' -- $argv[1] | string replace -a ';' '\\x3b' |
+        string replace -a \t '\\x09' | string join '\\x0a')
     if string match -qr '[\x00-\x1f\x7f]' -- "$s"
         set -l out
         for char in (string split '' -- "$s")
             if string match -qr '[\x00-\x1f\x7f]' -- "$char"
-                set -a out (printf '\\x%02x' "'$char")
+                set -a out (printf '\\\\x%02x' "'$char")
             else
                 set -a out $char
             end
@@ -88,10 +89,10 @@ function __mt_dispatch
     test -f "$file"; or return 0
     set -l payload (string collect -N <"$file")
     command rm -f -- "$file"
-    set -l lines (string split \n -- "$payload")
+    set -l lines (string split -m 3 \n -- "$payload")
     test (count $lines) -ge 4; or return 0
     set -l run $lines[1]
-    set -l cmd (string join \n -- $lines[4..-1] | string collect -N)
+    set -l cmd $lines[4]
     test -n "$run"; or return 0
     set -l why
     if test "$lines[2]" != "$__mt_gen"; or test "$lines[3]" != (__mt_escape "$PWD")

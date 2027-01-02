@@ -3,6 +3,7 @@
 // the order they came, so the step it is drawn to is always true of it.
 
 import type { Pull, Step } from "../src/model.js";
+import { resizeTo } from "../src/resizing.js";
 import { PaneMarks } from "./pane-marks.js";
 import type { Drawn } from "./xterm.js";
 
@@ -39,34 +40,73 @@ export interface PaneScreen extends Drawn {
   readonly draw: (answer: Pull) => Promise<void>;
   /** Forgets how far it is: what it asks for next is the whole screen. */
   readonly startOver: () => void;
+  /** Kept from a pane that left, it is another's now: what it asked of the
+   * one it asks of the other. */
+  readonly goOn: (cwd: () => string, openMark: OpenMark) => void;
 }
+type OpenMark = ConstructorParameters<typeof PaneMarks>[2];
 
 export function paneScreen(
   drawn: Drawn,
   /** The folder a command whose prompt scrolled away ran in. */
   cwd: () => string,
-  openMark: ConstructorParameters<typeof PaneMarks>[2],
+  openMark: OpenMark,
 ): PaneScreen {
   const { term } = drawn;
-  const marks = new PaneMarks(term, cwd, openMark);
+  let pane = { cwd, openMark };
+  const marks = new PaneMarks(
+    term,
+    () => pane.cwd(),
+    (block, mark) => pane.openMark(block, mark),
+  );
   let at: number | undefined;
   let unavailable = false;
   let drawing: Promise<void> = Promise.resolve();
-  const written = (data: string) => new Promise<void>((done) => term.write(data, done));
+  /** Writes text and does `then` at its own cursor, before xterm goes on to
+   * what is written after it. */
+  const written = (data: string, then?: () => void) =>
+    new Promise<void>((done, fail) =>
+      term.write(data, () => {
+        try {
+          then?.();
+          done();
+        } catch (cause) {
+          fail(cause);
+        }
+      }),
+    );
 
-  const apply = async (step: Step) => {
-    if (step.kind === "resize") {
-      term.resize(step.cols, step.rows);
-      marks.redraw();
-    } else if (step.kind === "clear") {
-      term.clear();
-      marks.clear();
-    } else {
-      await written(step.data);
-      marks.learn(step.blocks);
-      marks.place(step.marks);
+  /** Applies steps in order. A run of text goes to xterm whole, which lets the
+   * page draw as it works through it: waiting for each step's would take a
+   * timer each, and thousands of small steps would be seconds behind. */
+  const apply = async (steps: readonly Step[]) => {
+    let run: Promise<void>[] = [];
+    // Settled, not only failed: text still waiting in xterm would be drawn
+    // into the screen the pane starts over from.
+    const drawn = async () => {
+      const failed = (await Promise.allSettled(run)).find((each) => each.status === "rejected");
+      if (failed) throw failed.reason;
+      run = [];
+    };
+    for (const step of steps) {
+      if (step.kind === "printed") {
+        const marked = () => {
+          marks.learn(step.blocks);
+          marks.place(step.marks);
+        };
+        run.push(written(step.data, marked));
+        continue;
+      }
+      await drawn();
+      if (step.kind === "resize") {
+        resizeTo(term, step.cols, step.rows);
+        marks.redraw();
+      } else {
+        term.clear();
+        marks.clear();
+      }
     }
-    at = step.seq;
+    await drawn();
   };
   const start = async (snapshot: Extract<Pull, { kind: "snapshot" }>) => {
     marks.clear();
@@ -88,7 +128,10 @@ export function paneScreen(
       await start(answer);
       unavailable = false;
       at = plan.after;
-    } else if (answer.kind === "steps") for (const step of answer.steps) await apply(step);
+    } else if (answer.kind === "steps") {
+      await apply(answer.steps);
+      at = answer.steps.at(-1)?.seq ?? at;
+    }
   };
 
   return {
@@ -97,16 +140,22 @@ export function paneScreen(
     unavailable: () => unavailable,
     cursor: () => drawing.then(() => at),
     // Each draw's own failure goes to its caller; the chain after it goes on,
-    // so one draw that threw never poisons every cursor and draw after it.
+    // so one draw that threw never poisons every cursor and draw after it. It
+    // left an answer drawn in part: what is asked for next is the whole screen.
     draw: (answer) => {
       const done = drawing.then(() => draw(answer));
-      drawing = done.catch(() => undefined);
+      drawing = done.catch(() => {
+        at = undefined;
+      });
       return done;
     },
     startOver: () => {
       drawing = drawing.then(() => {
         at = undefined;
       });
+    },
+    goOn: (nextCwd, nextOpenMark) => {
+      pane = { cwd: nextCwd, openMark: nextOpenMark };
     },
     dispose: () => {
       marks.clear();

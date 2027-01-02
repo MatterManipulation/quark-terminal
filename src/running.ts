@@ -9,6 +9,7 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { ProcessFailed } from "@matter/sdk";
 import type { Pty } from "@matter/sdk/backend";
+import type { IMarker } from "@xterm/headless";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
@@ -57,7 +58,11 @@ const parse = (parts: Parts, data: string, token?: string, answers?: Queue.Queue
     const applied =
       chunk.marks.length === 0 && chunk.title === undefined
         ? UNMARKED
-        : yield* SubscriptionRef.modify(state, (was) => marked(was, chunk, now));
+        : yield* SubscriptionRef.modify(state, (was) => {
+            const [out, next] = marked(was, chunk, now);
+            for (const marker of out.dropped) marker.dispose();
+            return [out, next];
+          });
     yield* Effect.all(applied.tell, { discard: true });
     if (applied.outOfOrder) yield* Effect.logInfo("A shell's marks came out of order");
     for (const each of applied.ended) yield* commandEnded(parts, each);
@@ -227,18 +232,36 @@ interface Marks {
   readonly placed: Placed[];
   readonly changed: Block[];
   readonly ended: NonNullable<Applied["ended"]>[];
+  readonly dropped: IMarker[];
   outOfOrder: boolean;
 }
-const UNMARKED: Marks = { tell: [], placed: [], changed: [], ended: [], outOfOrder: false };
+const UNMARKED: Marks = {
+  tell: [],
+  placed: [],
+  changed: [],
+  ended: [],
+  dropped: [],
+  outOfOrder: false,
+};
 
 /** The state after everything one write's marks did, and what follows from them. */
 function marked(was: State, chunk: Chunk, now: number): readonly [Marks, State] {
-  const out: Marks = { tell: [], placed: [], changed: [], ended: [], outOfOrder: false };
+  const out: Marks = {
+    tell: [],
+    placed: [],
+    changed: [],
+    ended: [],
+    dropped: [],
+    outOfOrder: false,
+  };
   let next =
     chunk.title === undefined || chunk.title === was.title ? was : { ...was, title: chunk.title };
   for (const met of chunk.marks) {
     // Marks are trusted with a live shell's token: no other state has any.
-    if (next.life.state !== "live") break;
+    if (next.life.state !== "live") {
+      if (met.marker) out.dropped.push(met.marker);
+      continue;
+    }
     const { life } = next;
     const { failed, blocks, numbered, runs } = next;
     const applied = applyMark({ shell: life.shell, failed, blocks, numbered, runs }, met, now);
@@ -248,6 +271,7 @@ function marked(was: State, chunk: Chunk, now: number): readonly [Marks, State] 
     if (applied.placed) out.placed.push(applied.placed);
     if (applied.changed) out.changed.push(applied.changed);
     if (applied.ended) out.ended.push(applied.ended);
+    if (applied.dropped) out.dropped.push(...applied.dropped);
     if (applied.outOfOrder) out.outOfOrder = true;
   }
   return [out, next];

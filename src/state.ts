@@ -6,7 +6,7 @@ import type { Marked, Shell } from "./commands.js";
 import type { Lane } from "./dispatch.js";
 import { UNKNOWN } from "./marks.js";
 import type { Status } from "./model.js";
-import { integrates, shellKind } from "./shells.js";
+import { integrates, shellKind, titledCommand } from "./shells.js";
 
 /** A running shell's ends: its PTY, the private folder its token and
  * dispatched payloads are in, and the token its marks are trusted by. */
@@ -66,7 +66,8 @@ export function statusOf(state: State): Status {
   if (integration === "none" || integration === "silent") {
     if (integration === "none" && integrates(shellKind(state.program)))
       return { state: "starting" };
-    return state.title ? { state: "running", command: state.title } : { state: "open" };
+    const command = titledCommand(state.program, state.title);
+    return command ? { state: "running", command } : { state: "open" };
   }
   // Between marks: after a command's end, before its next prompt.
   const block = state.blocks[state.blocks.length - 1];

@@ -13,7 +13,13 @@ import * as Fiber from "effect/Fiber";
 import type { Scope } from "effect/Scope";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as TestClock from "effect/testing/TestClock";
-import { ANSWER_MARGIN_MS, PROPOSE_CALL_MS, type ProposalView, RUN_WAIT_MS } from "../src/model.js";
+import {
+  ANSWER_MARGIN_MS,
+  PROPOSE_CALL_MS,
+  type ProposalView,
+  RUN_WAIT_MS,
+  STAYS_WAIT_MS,
+} from "../src/model.js";
 import { followed, PROPOSALS_PER_TERMINAL } from "../src/proposals.js";
 import { HELLO_MS } from "../src/running.js";
 import { terminalsService } from "../src/service.js";
@@ -244,6 +250,43 @@ describe.skipIf(!shells.bash)("proposals on bash", () => {
       }),
   );
 
+  it.live("a long output answers by its end, and its run finds the rest, running or ended", () =>
+    Effect.gen(function* () {
+      const { quark, id } = yield* world;
+      const call = yield* propose(
+        quark,
+        id,
+        "seq 9000; read a; exit_with() { return 4; }; exit_with",
+      );
+      const card = yield* asked(quark);
+      yield* approve(quark, card);
+      const find = { terminal: id, run: card.id, find: "8421" };
+      const around = { output: "8418\n8419\n8420\n8421\n8422\n8423\n8424" };
+      // Its last number is out: it waits at its `read`.
+      yield* Effect.gen(function* () {
+        const read = yield* quark.agent.call(terminalsService.read, { ...find, find: "9000" });
+        return "output" in read && read.output?.endsWith("9000") === true;
+      }).pipe(Effect.repeat({ until: (printed) => printed }));
+      expect(yield* quark.agent.call(terminalsService.read, find)).toMatchObject({
+        state: "running",
+        ...around,
+      });
+      yield* typed(quark, id, "\r");
+      const { outcome } = yield* Fiber.join(call);
+      expect(outcome).toMatchObject({
+        kind: "ran",
+        exit: 4,
+        output: expect.stringMatching(/\n8999\n9000$/),
+        note: expect.stringContaining("before: 40"),
+      });
+      expect(yield* quark.agent.call(terminalsService.read, find)).toMatchObject({
+        state: "ended",
+        exit: 4,
+        ...around,
+      });
+    }),
+  );
+
   it.effect("one answered late is answered running before its call's hour is up", () =>
     Effect.gen(function* () {
       const { quark, id } = yield* world;
@@ -262,6 +305,39 @@ describe.skipIf(!shells.bash)("proposals on bash", () => {
       // Joined with the clock standing there: answered by then, however many
       // turns its answer takes to arrive.
       expect((yield* Fiber.join(call)).outcome.kind).toBe("running");
+    }),
+  );
+
+  it.effect("a server, which stays, is answered with what it printed while it runs on", () =>
+    Effect.gen(function* () {
+      const { quark, id } = yield* world;
+      const call = yield* Effect.forkChild(
+        quark.agent.call(terminalsService.propose, {
+          terminal: id,
+          command: "echo port $((4000 + 173)); sleep 600",
+          why: "To serve",
+          stays: true,
+        }),
+      );
+      const card = yield* asked(quark);
+      yield* approve(quark, card);
+      yield* quark.agent
+        .call(terminalsService.read, { terminal: id, run: card.id })
+        .pipe(Effect.repeat({ until: (read) => "output" in read && read.output === "port 4173" }));
+      yield* TestClock.adjust(STAYS_WAIT_MS - 1);
+      expect(call.pollUnsafe()).toBeUndefined();
+      yield* TestClock.adjust(1);
+      const { outcome } = yield* Fiber.join(call);
+      if (outcome.kind !== "running") throw new Error(`It ${outcome.kind}`);
+      expect(outcome.output).toBe("port 4173");
+      // The next proposed there waits for it to stop, as for any command.
+      const next = yield* propose(quark, id, "echo next");
+      yield* quark.until(terminalsService.view, (view) =>
+        view.proposals.some(({ state }) => state.state === "waiting" && state.for !== undefined),
+      );
+      yield* typed(quark, id, "\x03");
+      expect((yield* asked(quark)).command).toBe("echo next");
+      yield* Fiber.interrupt(next);
     }),
   );
 
